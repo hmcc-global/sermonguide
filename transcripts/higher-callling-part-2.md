@@ -1,4 +1,4 @@
-# Higher Callling — Part 2 — transcript
+# Higher Calling — Part 2 — transcript
 
 - Date: 2026-09-20
 - Preacher: Pastor Pete Dahlem
