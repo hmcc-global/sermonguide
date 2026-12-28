@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkAdminPasscode } from "@/lib/auth";
+import { fail } from "@/lib/errors";
 import { getFileRaw, makeOctokit } from "@/lib/github";
 import { isValidSlug, parseGuideForForm } from "@/lib/guide";
 
@@ -23,8 +24,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: `Guide "${slug}" not found` }, { status: 404 });
     }
     return NextResponse.json({ slug, ...parseGuideForForm(raw) });
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Could not load guide";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (e) {
+    return fail("manage", e, "Couldn't open the guide.");
   }
 }

@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
-import { fetchPassage } from "@/lib/esv";
+import { parseReference } from "@/lib/bible";
+import { readCached } from "@/lib/esv.mjs";
+import { guideVersion } from "@/lib/guide";
 
-// Build-time guide loader. Faithful port of build.py's load/sort/neighbor logic,
-// reading content/*.yaml from the repo root (one level up from the studio app).
+// Build-time guide loader: reads content/*.yaml from the repo root (one level up).
 
 const CONTENT_DIR = path.join(process.cwd(), "..", "content");
-const FOOTER_BRAND = "HMCC";
 
 export type GuideRef = { slug: string; series: string; part?: string };
 
@@ -27,8 +27,11 @@ export type Guide = {
   next_steps?: string[];
   next_steps_intro?: string;
   next_steps_title?: string;
-  legacy_layout: boolean;
-  footer_brand: string;
+  video_url?: string;
+  reviewed_by?: string;
+  ai_drafted?: boolean;
+  sensitive?: boolean;
+  version: string; // fingerprint of the file, so the studio can tell when an edit is live
   newer: GuideRef | null;
   older: GuideRef | null;
 };
@@ -67,45 +70,27 @@ async function load(): Promise<Guide[]> {
     );
   }
 
-  const guides: Guide[] = files.map((f) => {
+  const guides: Guide[] = [];
+  for (const f of files) {
     const raw = fs.readFileSync(path.join(CONTENT_DIR, f), "utf-8");
-    // JSON_SCHEMA keeps ISO dates as strings (the default schema would parse them
-    // to Date objects), matching how build.py stringifies dates for display/sort.
-    const data = (yaml.load(raw, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown>) || {};
-
-    const g = data as unknown as Guide;
-    g.slug = f.replace(/\.ya?ml$/, "");
-    g.footer_brand = (data.footer_brand as string) ?? FOOTER_BRAND;
-    // Respect an explicit legacy_layout, else derive from the presence of date
-    // (build.py uses setdefault, which honors an explicit value).
-    g.legacy_layout =
-      "legacy_layout" in data ? Boolean(data.legacy_layout) : !("date" in data);
-    if (data.date != null) g.date = String(data.date);
-    return g;
-  });
-
-  // Scripture: match build.py — when a reference exists, fetch from ESV and let
-  // it override any inline text; fall back to the inline YAML text on failure
-  // (no key, cache miss, or network error). Concurrency-limited so a build with
-  // a key doesn't fire dozens of requests at once. With no ESV_API_KEY (e.g.
-  // local dev), every fetch returns null and the inline text is used unchanged.
-  await mapLimit(guides, 8, async (g) => {
-    const reference = g.scripture_ref || g.scripture_title;
-    if (!reference) return;
-    const fetched = await fetchPassage(reference);
-    if (fetched) {
-      g.scripture_passage = fetched;
-    } else if (!g.scripture_passage || g.scripture_passage.length === 0) {
-      console.warn(
-        `[guides] "${g.slug}": scripture reference "${reference}" could not be resolved ` +
-          `(no inline text, no cache, no ESV_API_KEY) — the passage section will be omitted.`,
-      );
+    try {
+      guides.push(toGuide(f.replace(/\.ya?ml$/, ""), raw));
+    } catch (e) {
+      // One damaged file must not take down every other guide. The checks on each
+      // change (test/content.test.ts) are what stop it being merged.
+      console.error(`[guides] SKIPPED ${f}: ${e instanceof Error ? e.message : String(e)}`);
     }
-  });
+  }
 
-  // Ordering: `order` is only a same-date tie-breaker; newest date first. Two
-  // stable sorts compose the rules (tie-breaker first, per build.py). Codepoint
-  // comparison matches Python's str comparison exactly for ISO dates.
+  // scripts/fetch-passages.mjs filled this cache just before the build. The ESV text
+  // wins over any text stored in the guide, which is the fallback without a key.
+  for (const g of guides) {
+    const reference = g.scripture_ref || g.scripture_title;
+    const found = reference ? readCached(reference) : null;
+    if (found) g.scripture_passage = found.passages;
+  }
+
+  // Newest first; `order` only breaks ties between guides with the same date.
   guides.sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9));
   guides.sort((a, b) => {
     const da = String(a.date ?? "");
@@ -125,25 +110,72 @@ function refOf(g: Guide): GuideRef {
   return { slug: g.slug, series: g.series, part: g.part };
 }
 
-// Run an async task over items with a bounded number in flight; order of the
-// items array is untouched (each task mutates its own element).
-async function mapLimit<T>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<void>,
-): Promise<void> {
-  let i = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (i < items.length) {
-      const idx = i++;
-      await fn(items[idx]);
-    }
-  });
-  await Promise.all(workers);
+export function toGuide(slug: string, raw: string): Guide {
+  // JSON_SCHEMA keeps ISO dates as strings.
+  const data = yaml.load(raw, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown> | null;
+  if (!data || typeof data !== "object" || !data.series) throw new Error("no series");
+  const text = (v: unknown) => (v == null || v === "" ? undefined : String(v));
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+  const dq = data.discussion_questions as Record<string, unknown> | undefined;
+  return {
+    slug,
+    series: String(data.series),
+    part: text(data.part),
+    date: text(data.date),
+    order: typeof data.order === "number" ? data.order : undefined,
+    preacher: text(data.preacher),
+    scripture_title: text(data.scripture_title),
+    scripture_ref: text(data.scripture_ref),
+    scripture_passage: list(data.scripture_passage),
+    recap: list(data.recap),
+    one_thing: text(data.one_thing),
+    discussion_questions:
+      dq && typeof dq === "object"
+        ? Object.fromEntries(Object.entries(dq).map(([k, v]) => [k, list(v) ?? []]))
+        : undefined,
+    next_steps: list(data.next_steps),
+    next_steps_intro: text(data.next_steps_intro),
+    next_steps_title: text(data.next_steps_title),
+    video_url: text(data.video_url)?.startsWith("https://") ? text(data.video_url) : undefined,
+    reviewed_by: text(data.reviewed_by),
+    ai_drafted: data.ai_drafted === true,
+    sensitive: data.sensitive === true,
+    version: guideVersion(raw),
+    newer: null,
+    older: null,
+  };
 }
 
-// "2025-12-28" -> "Dec 28, 2025" (matches build.py's "%b %-d, %Y"; accepts
-// non-zero-padded month/day like strptime; passes non-dates through unchanged).
+/** "Blessed, Part 1: Blessed by God" */
+export const titleOf = (g: GuideRef): string => [g.series, g.part].filter(Boolean).join(", ");
+
+/** "Dec 6, 2026 · Pastor Pete Dahlem · Isaiah 11:1-10", never breaking inside a date or passage. */
+export const factsOf = (g: Guide): string =>
+  [humandate(g.date), g.preacher, g.scripture_title]
+    .filter(Boolean)
+    .map((f) => f!.replace(/ /g, "\u00a0"))
+    .join(" · ");
+
+/** Guides grouped by series, the series with the newest guide first. */
+export function bySeries<T extends { series: string }>(guides: T[]): { series: string; guides: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const g of guides) groups.set(g.series, [...(groups.get(g.series) ?? []), g]);
+  return [...groups].map(([series, list]) => ({ series, guides: list }));
+}
+
+/** Where to read the passage when its text couldn't be loaded. */
+export function esvLink(reference: string): string {
+  return `https://www.esv.org/${encodeURIComponent(reference.replace(/;/g, "; ")).replace(/%20/g, "+")}/`;
+}
+
+/** Whether the page shows its passage: read by the studio and the weekly check. */
+export function passageState(g: Guide): "shown" | "missing" | "none" {
+  if (g.scripture_passage?.length) return "shown";
+  const reference = g.scripture_ref || g.scripture_title;
+  return reference && parseReference(reference).spans.length ? "missing" : "none";
+}
+
+// "2025-12-28" -> "Dec 28, 2025". Anything that isn't a date passes through unchanged.
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function humandate(value?: string): string {
   if (!value) return "";
@@ -156,7 +188,7 @@ export function humandate(value?: string): string {
 }
 
 // "^26" verse markers -> <sup class="verse">26</sup>, after HTML-escaping the
-// surrounding text with the same entities markupsafe.escape emits.
+// surrounding text.
 export function versesHtml(text: string): string {
   const escaped = text
     .replace(/&/g, "&amp;")

@@ -1,64 +1,34 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import type { Issue } from "@/lib/checks";
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="field">
-      <label>{label}</label>
-      {children}
-    </div>
-  );
-}
-
-type AutoTextareaProps = {
+type TextProps = {
   value: string;
-  onValueChange: (v: string) => void;
-  className?: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  id?: string;
+  label?: string; // for screen readers, when there's no visible label
+  describedBy?: string;
   placeholder?: string;
+  className?: string;
   disabled?: boolean;
 };
 
 /**
- * A textarea that grows to fit what's in it.
- *
- * Reviewing a generated draft means reading a 400-word recap and four sets of
- * questions through an 88px window, scrolling each field independently. Sizing
- * to content means the whole draft is visible at once.
- *
- * CSS min-height still sets the floor and max-height still sets the ceiling —
- * an inline height sits between them, so a long transcript scrolls internally
- * rather than growing without limit. `field-sizing: content` would do this
- * natively but is not in Firefox yet, and mixing the two would double up.
+ * A textarea that grows to fit its text, so a whole draft can be read by scrolling
+ * the page. `field-sizing: content` would do this natively but isn't in every
+ * browser our leaders use yet.
  */
-export function AutoTextarea({
-  value,
-  onValueChange,
-  className,
-  placeholder,
-  disabled,
-}: AutoTextareaProps) {
+export function AutoTextarea({ value, onChange, onBlur, id, label, describedBy, placeholder, className, disabled }: TextProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
-
   const resize = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    // Collapse first, or scrollHeight only ever reports the current height.
-    el.style.height = "auto";
-    // scrollHeight covers content + padding but not borders, while box-sizing
-    // is border-box, so height must include them. Skipping this clips the last
-    // couple of pixels of text in every field.
-    const cs = getComputedStyle(el);
-    const borders =
-      parseFloat(cs.borderTopWidth || "0") + parseFloat(cs.borderBottomWidth || "0");
-    el.style.height = `${el.scrollHeight + borders}px`;
+    el.style.height = "auto"; // collapse first, or scrollHeight only reports the current height
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
   }, []);
-
-  // Layout effect so the field is already the right size on first paint —
-  // useEffect would show the collapsed height for a frame.
   useLayoutEffect(resize, [value, resize]);
-
-  // Wrapping changes with the width, so a rotation or resize changes the height.
   useEffect(() => {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
@@ -67,11 +37,118 @@ export function AutoTextarea({
   return (
     <textarea
       ref={ref}
+      id={id}
+      rows={1}
+      aria-label={label}
+      aria-describedby={describedBy}
       className={className}
       value={value}
       placeholder={placeholder}
       disabled={disabled}
-      onChange={(e) => onValueChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
     />
+  );
+}
+
+/** A labelled control with its problems shown right underneath it. */
+export function Field({
+  label,
+  hint,
+  issues = [],
+  onFix,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  issues?: Issue[];
+  onFix?: (fix: NonNullable<Issue["fix"]>) => void;
+  children: (id: string, describedBy: string | undefined) => ReactNode;
+}) {
+  const id = useId();
+  const notes = `${id}-notes`;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <p className="hint">{hint}</p>}
+      {children(id, issues.length ? notes : undefined)}
+      {issues.length > 0 && <Issues id={notes} issues={issues} onFix={onFix} />}
+    </div>
+  );
+}
+
+export function Issues({
+  id,
+  issues,
+  onFix,
+}: {
+  id?: string;
+  issues: Issue[];
+  onFix?: (fix: NonNullable<Issue["fix"]>) => void;
+}) {
+  return (
+    <ul className="issues" id={id}>
+      {issues.map((i) => (
+        <li key={i.message} className={i.level}>
+          <span>{i.message}</span>
+          {i.fix && onFix && (
+            <button type="button" className="link" onClick={() => onFix(i.fix!)}>
+              Use “{i.fix.value}”
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Type a value, or tap one used recently. */
+export function PickOrType({
+  id,
+  describedBy,
+  value,
+  options,
+  placeholder,
+  onChange,
+  onCommit,
+}: {
+  id: string;
+  describedBy?: string;
+  value: string;
+  options: string[];
+  placeholder?: string;
+  onChange: (v: string) => void;
+  onCommit?: (v: string) => void; // the value is settled: a tap, or leaving the box
+}) {
+  return (
+    <>
+      {options.length > 0 && (
+        <div className="chips">
+          {options.map((o) => (
+            <button
+              key={o}
+              type="button"
+              className="chip"
+              aria-pressed={o === value.trim()}
+              onClick={() => {
+                onChange(o);
+                onCommit?.(o);
+              }}
+            >
+              {o}
+            </button>
+          ))}
+        </div>
+      )}
+      <input
+        id={id}
+        type="text"
+        aria-describedby={describedBy}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => onCommit?.(e.target.value)}
+      />
+    </>
   );
 }

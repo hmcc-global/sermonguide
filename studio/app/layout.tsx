@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Bebas_Neue } from "next/font/google";
+import { siteUrl } from "@/lib/site";
 
 // Self-hosted at build time. Exposed as CSS variables that site.css maps onto
 // --body / --display, matching the original Google Fonts <link> setup.
@@ -17,8 +18,17 @@ const bebas = Bebas_Neue({
 });
 
 export const metadata: Metadata = {
-  title: "HMCC Sermon Guides",
+  metadataBase: new URL(siteUrl()),
+  title: { default: "HMCC Sermon Guides", template: "%s | HMCC Sermon Guides" },
   description: "Weekly sermon guides for personal study and Life Groups.",
+  openGraph: {
+    title: "HMCC Sermon Guides",
+    description: "Weekly sermon guides for personal study and Life Groups.",
+    siteName: "HMCC Sermon Guides",
+    type: "website",
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "HMCC Sermon Guides" }],
+  },
+  twitter: { card: "summary_large_image", images: ["/og.png"] },
   icons: { icon: "/favicon.png", apple: "/apple-touch-icon.png" },
 };
 

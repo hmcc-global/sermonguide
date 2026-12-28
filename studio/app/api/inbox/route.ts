@@ -1,26 +1,23 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { checkPasscode } from "@/lib/auth";
-import { commitFiles, makeOctokit } from "@/lib/github";
-import { INBOX_DIR, listInbox, makeInboxId, type InboxMeta } from "@/lib/inbox";
+import { after, NextResponse, type NextRequest } from "next/server";
+import { checkDeliveryKey, checkPasscode } from "@/lib/auth";
+import { draftInboxItem } from "@/lib/draft";
+import { fail } from "@/lib/errors";
+import { commitChanges, fileExists, hasPrivateStore, makeStore } from "@/lib/github";
+import { draftPath, listInbox, makeInboxId, metaPath, shouldAutoDraft, vttPath, type InboxMeta } from "@/lib/inbox";
 
 export const runtime = "nodejs";
+export const maxDuration = 300; // the draft is written after the reply is sent
 
-// A sermon VTT is tens–hundreds of KB; cap well above that but far below the repo-bloat
-// range so a crafted/looping caller can't commit huge blobs. Vercel also bounds the body.
+// A sermon VTT is tens to hundreds of KB.
 const MAX_VTT_BYTES = 5 * 1024 * 1024;
 
-// GET /api/inbox — list pending transcripts for the /create picker.
+// GET /api/inbox: transcripts waiting for a leader.
 export async function GET(req: NextRequest) {
-  if (!checkPasscode(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!checkPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const target = makeOctokit();
-    const items = await listInbox(target);
-    return NextResponse.json({ items });
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Could not list the transcript inbox";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ items: await listInbox(makeStore()) });
+  } catch (e) {
+    return fail("inbox", e, "Couldn't check for new sermons.");
   }
 }
 
@@ -34,12 +31,9 @@ type PostBody = {
   words?: number;
 };
 
-// POST /api/inbox — SermonClipper drops a finished transcript here. Same passcode
-// gate as the rest of the studio (x-app-passcode). Commits the .vtt + .json pair.
+// POST /api/inbox: SermonClipper delivers a finished transcript.
 export async function POST(req: NextRequest) {
-  if (!checkPasscode(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!checkDeliveryKey(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   let body: PostBody;
   try {
@@ -49,9 +43,7 @@ export async function POST(req: NextRequest) {
   }
 
   const vtt = (body.vtt ?? "").trim();
-  if (!vtt) {
-    return NextResponse.json({ error: "vtt is required" }, { status: 400 });
-  }
+  if (!vtt) return NextResponse.json({ error: "vtt is required" }, { status: 400 });
   if (Buffer.byteLength(vtt, "utf8") > MAX_VTT_BYTES) {
     return NextResponse.json({ error: "Transcript is too large" }, { status: 413 });
   }
@@ -72,16 +64,27 @@ export async function POST(req: NextRequest) {
         ? body.words
         : vtt.split(/\s+/).filter(Boolean).length,
   };
+  const autoDraft = hasPrivateStore() && shouldAutoDraft(meta);
+  if (autoDraft) {
+    meta.draft = "drafting";
+    meta.draftAt = meta.receivedAt;
+  }
 
   try {
-    const target = makeOctokit();
-    await commitFiles(target, `inbox: add transcript '${id}'`, [
-      { path: `${INBOX_DIR}/${id}.vtt`, content: vtt.endsWith("\n") ? vtt : `${vtt}\n` },
-      { path: `${INBOX_DIR}/${id}.json`, content: `${JSON.stringify(meta, null, 2)}\n` },
-    ]);
+    const store = makeStore();
+    // A re-sent recording replaces the transcript, so a draft of the old one goes too.
+    const deletes = (await fileExists(store, draftPath(id))) ? [draftPath(id)] : [];
+    await commitChanges(store, `inbox: add transcript '${id}'`, {
+      upserts: [
+        { path: vttPath(id), content: `${vtt}\n` },
+        { path: metaPath(id), content: `${JSON.stringify(meta, null, 2)}\n` },
+      ],
+      deletes,
+    });
+    // SermonClipper gives up after 10 seconds, so answer now and draft afterwards.
+    if (autoDraft) after(() => draftInboxItem(id));
     return NextResponse.json({ id, meta });
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Could not save the transcript";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (e) {
+    return fail("inbox", e, "Couldn't save the transcript.");
   }
 }

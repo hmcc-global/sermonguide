@@ -1,5 +1,6 @@
 import { Octokit } from "@octokit/rest";
 import yaml from "js-yaml";
+import type { GuideSummary } from "./suggest";
 
 export type RepoTarget = {
   octokit: Octokit;
@@ -9,23 +10,45 @@ export type RepoTarget = {
 };
 
 export type CommitFile = { path: string; content: string };
-export type GuideMetaRow = {
-  slug: string;
-  series?: string;
-  part?: string;
-  date?: string;
-  preacher?: string;
-};
+// A published guide as stored, with its raw text for edits and its parsed fields for lists.
+export type StoredGuide = { slug: string; raw: string; data: Record<string, unknown> };
 
-export function makeOctokit(): { octokit: Octokit; owner: string; repo: string; branch: string } {
-  const token = process.env.GITHUB_TOKEN;
-  if (!token) throw new Error("GITHUB_TOKEN is not set");
-  const owner = process.env.GITHUB_OWNER;
-  const repo = process.env.GITHUB_REPO;
-  if (!owner || !repo) throw new Error("GITHUB_OWNER / GITHUB_REPO are not set");
-  const branch = process.env.GITHUB_BRANCH || "main";
-  return { octokit: new Octokit({ auth: token }), owner, repo, branch };
+function env(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
 }
+
+function client(token: string): Octokit {
+  const baseUrl = env("GITHUB_API_URL");
+  return new Octokit({ auth: token, ...(baseUrl ? { baseUrl } : {}) });
+}
+
+// The public repo: published guides only.
+export function makeOctokit(): RepoTarget {
+  const token = env("GITHUB_TOKEN");
+  if (!token) throw new Error("GITHUB_TOKEN is not set");
+  const owner = env("GITHUB_OWNER");
+  const repo = env("GITHUB_REPO");
+  if (!owner || !repo) throw new Error("GITHUB_OWNER / GITHUB_REPO are not set");
+  return { octokit: client(token), owner, repo, branch: env("GITHUB_BRANCH") || "main" };
+}
+
+export const hasPrivateStore = (): boolean => Boolean(env("GITHUB_PRIVATE_REPO"));
+
+// Where transcripts, the inbox and unreviewed drafts live. A separate private repo
+// once GITHUB_PRIVATE_REPO is set; until then the public one, as before, and the
+// studio says so on screen.
+export function makeStore(): RepoTarget {
+  const repo = env("GITHUB_PRIVATE_REPO");
+  if (!repo) return makeOctokit();
+  const token = env("GITHUB_PRIVATE_TOKEN") || env("GITHUB_TOKEN");
+  if (!token) throw new Error("GITHUB_TOKEN is not set");
+  const owner = env("GITHUB_PRIVATE_OWNER") || env("GITHUB_OWNER");
+  if (!owner) throw new Error("GITHUB_OWNER is not set");
+  return { octokit: client(token), owner, repo, branch: env("GITHUB_PRIVATE_BRANCH") || "main" };
+}
+
+export const sameRepo = (a: RepoTarget, b: RepoTarget): boolean =>
+  a.owner === b.owner && a.repo === b.repo && a.branch === b.branch;
 
 export async function fileExists(t: RepoTarget, path: string): Promise<boolean> {
   try {
@@ -47,6 +70,11 @@ export async function getFileRaw(t: RepoTarget, path: string): Promise<string | 
       ref: t.branch,
     });
     if (!Array.isArray(data) && "content" in data && typeof data.content === "string") {
+      if ((data.encoding as string) === "none") {
+        // Over 1 MB, GitHub leaves the text out and it has to be fetched as a blob.
+        const blob = await t.octokit.rest.git.getBlob({ owner: t.owner, repo: t.repo, file_sha: data.sha });
+        return Buffer.from(blob.data.content, "base64").toString("utf-8");
+      }
       return Buffer.from(data.content, "base64").toString("utf-8");
     }
     return null;
@@ -56,49 +84,62 @@ export async function getFileRaw(t: RepoTarget, path: string): Promise<string | 
   }
 }
 
-// Lists published guide slugs (content/*.yaml, excluding `_`-prefixed). Best-effort.
-export async function listGuideSlugs(t: RepoTarget): Promise<string[]> {
-  try {
-    const { data } = await t.octokit.rest.repos.getContent({
-      owner: t.owner,
-      repo: t.repo,
-      path: "content",
-      ref: t.branch,
-    });
-    if (!Array.isArray(data)) return [];
-    return data
-      .filter((it) => it.type === "file" && /\.ya?ml$/.test(it.name) && !it.name.startsWith("_"))
-      .map((it) => it.name.replace(/\.ya?ml$/, ""))
-      .sort();
-  } catch {
-    return [];
+// Every published guide in one GraphQL request, newest first. Throws if GitHub
+// can't be reached: an empty list must always mean "no guides", never "no access".
+export async function loadGuides(t: RepoTarget): Promise<StoredGuide[]> {
+  type Reply = {
+    repository: { object: { entries?: { name: string; object: { text?: string | null } | null }[] } | null } | null;
+  };
+  const reply = await t.octokit.graphql<Reply>(
+    `query($owner: String!, $repo: String!, $expr: String!) {
+      repository(owner: $owner, name: $repo) {
+        object(expression: $expr) {
+          ... on Tree { entries { name object { ... on Blob { text } } } }
+        }
+      }
+    }`,
+    { owner: t.owner, repo: t.repo, expr: `${t.branch}:content` },
+  );
+  const guides: StoredGuide[] = [];
+  for (const e of reply.repository?.object?.entries ?? []) {
+    if (!/\.ya?ml$/.test(e.name) || e.name.startsWith("_") || !e.object?.text) continue;
+    const slug = e.name.replace(/\.ya?ml$/, "");
+    let data: Record<string, unknown> = {};
+    try {
+      data = (yaml.load(e.object.text, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown>) || {};
+    } catch {
+      /* listed by its address so it can still be found and fixed */
+    }
+    guides.push({ slug, raw: e.object.text, data });
   }
+  const date = (g: StoredGuide) => String(g.data.date ?? "");
+  return guides.sort((a, b) => (date(b) < date(a) ? -1 : date(b) > date(a) ? 1 : 0));
 }
 
-// Guides with light metadata for the manage list (newest first).
-export async function listGuidesWithMeta(t: RepoTarget): Promise<GuideMetaRow[]> {
-  const slugs = await listGuideSlugs(t);
-  const rows = await mapLimit(slugs, 8, async (slug): Promise<GuideMetaRow> => {
-    const raw = await getFileRaw(t, `content/${slug}.yaml`);
-    if (!raw) return { slug };
-    const d = (yaml.load(raw, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown>) || {};
-    return {
-      slug,
-      series: typeof d.series === "string" ? d.series : undefined,
-      part: typeof d.part === "string" ? d.part : undefined,
-      date: d.date != null ? String(d.date) : undefined,
-      preacher: typeof d.preacher === "string" ? d.preacher : undefined,
-    };
-  });
-  rows.sort((a, b) => {
-    const da = String(a.date ?? "");
-    const db = String(b.date ?? "");
-    return db < da ? -1 : db > da ? 1 : 0;
-  });
-  return rows;
+export function summarize(g: StoredGuide): GuideSummary {
+  const str = (v: unknown) => (v == null || v === "" ? undefined : String(v));
+  return {
+    slug: g.slug,
+    series: str(g.data.series) ?? g.slug,
+    part: str(g.data.part),
+    date: str(g.data.date),
+    preacher: str(g.data.preacher),
+    scripture: str(g.data.scripture_title) ?? str(g.data.scripture_ref),
+  };
 }
 
-// Atomic commit: upsert files and/or delete paths in one commit. Retries on 409.
+/** Questions from the last few guides, so new ones don't repeat them. */
+export function recentQuestions(guides: StoredGuide[], count = 8): { text: string; from: string }[] {
+  return guides.slice(0, count).flatMap((g) => {
+    const s = summarize(g);
+    const from = [s.series, s.part].filter(Boolean).join(", ");
+    const dq = (g.data.discussion_questions ?? {}) as Record<string, unknown>;
+    return Object.values(dq).flatMap((v) => (Array.isArray(v) ? v.map((q) => ({ text: String(q), from })) : []));
+  });
+}
+
+// Atomic commit: upsert files and/or delete paths in one commit. If someone else
+// commits at the same moment, rebuilds on top of theirs and tries again.
 export async function commitChanges(
   t: RepoTarget,
   message: string,
@@ -129,7 +170,7 @@ export async function commitChanges(
   ];
 
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const { data: ref } = await t.octokit.rest.git.getRef({
         owner: t.owner,
@@ -170,20 +211,13 @@ export async function commitChanges(
       return commit.sha;
     } catch (e: unknown) {
       lastErr = e;
-      if (isStatus(e, 409) && attempt < 2) continue; // someone else pushed; rebuild and retry
-      throw e;
+      // 409, or 422 when the branch moved between reading it and updating it.
+      const moved = isStatus(e, 409) || (isStatus(e, 422) && /fast.?forward|reference/i.test(String(e)));
+      if (!moved || attempt === 3) throw e;
+      await new Promise((r) => setTimeout(r, 200 * 2 ** attempt + Math.random() * 200));
     }
   }
   throw lastErr;
-}
-
-// Backwards-compatible wrapper (upserts only) for the publish route.
-export async function commitFiles(
-  t: RepoTarget,
-  message: string,
-  files: CommitFile[],
-): Promise<string> {
-  return commitChanges(t, message, { upserts: files });
 }
 
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -199,6 +233,6 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
   return results;
 }
 
-function isStatus(e: unknown, status: number): boolean {
+export function isStatus(e: unknown, status: number): boolean {
   return typeof e === "object" && e !== null && (e as { status?: number }).status === status;
 }
