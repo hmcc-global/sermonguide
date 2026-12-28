@@ -1,10 +1,12 @@
 name: Checks
 
-# build.yml only runs on pushes to main, because it deploys to Pages. That
-# leaves pull requests unchecked, so the guards that matter before a merge —
-# stylesheet drift and a build that still succeeds — live here instead.
+# Runs on every pull request, and on guides published straight to main: reads every
+# guide file, runs the tests and builds the site.
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths: ["content/**", "studio/**", ".github/workflows/checks.yml"]
   workflow_dispatch: {}
 
 permissions:
@@ -17,25 +19,18 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: studio
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      # static/styles.css and studio/app/(site)/site.css render the same pages
-      # and must stay identical apart from their font variables. Catching drift
-      # here is the point — after a merge is too late.
-      - name: Check the reader stylesheets are in sync
-        run: python scripts/check_css_sync.py
-
-      # No key in CI: passages come from the committed content/.cache, falling
-      # back to scripture_passage in the YAML.
-      - name: Build the site
-        run: python build.py
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci
+      - run: npm test
+      # Also type-checks. No Scripture key here: guides fall back to their stored text.
+      - run: npm run build

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HMCC Sermon Guides have moved</title>
+<script>
+  // The guides used to live here, at /sermonguide/<guide>.html. Send every old link
+  // to the same guide on the main site.
+  var page = location.pathname.replace(/^\/sermonguide/, "").replace(/^\/index\.html$/, "/");
+  location.replace("https://sermonguide-hmcc.vercel.app" + (page.charAt(0) === "/" ? page : "/") + location.hash);
+</script>
+</head>
+<body style="font-family: sans-serif; margin: 3rem; line-height: 1.6">
+  <h1>The sermon guides have moved</h1>
+  <p><a href="https://sermonguide-hmcc.vercel.app/">Go to the sermon guides</a></p>
+</body>
+</html>
