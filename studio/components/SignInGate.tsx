@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, messageOf, type Access, type Person } from "@/lib/client";
+import { StudioNav, type Screen } from "./StudioNav";
 
 // Decides what to show. The real check is on every API route.
 
-type Screen = "create" | "manage";
 type Me = { mode: "passcode" } | { mode: "google"; person: Person | null; missing: string[] };
 
 const PASSCODE = {
@@ -60,9 +60,14 @@ export function SignInGate({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Don't offer a leader a page that will turn them away.
+  const canManage = me !== null && !(me.mode === "google" && me.person && !me.person.admin);
+  const nav = <StudioNav current={screen} canManage={canManage} />;
+
   if (access) {
     return (
       <>
+        {nav}
         {children(access)}
         {access.person && <SignedInAs person={access.person} />}
       </>
@@ -70,28 +75,31 @@ export function SignInGate({
   }
 
   return (
-    <main className="wrap narrow">
-      <h1>{title}</h1>
-      {offline ? (
-        <div className="card">
-          <p className="error" role="alert">
-            {offline}
+    <>
+      {nav}
+      <main className="wrap narrow">
+        <h1>{title}</h1>
+        {offline ? (
+          <div className="card">
+            <p className="error" role="alert">
+              {offline}
+            </p>
+            <button type="button" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        ) : !me ? (
+          <p className="card working" role="status">
+            <span className="spinner" aria-hidden="true" />
+            One moment…
           </p>
-          <button type="button" onClick={() => void load()}>
-            Try again
-          </button>
-        </div>
-      ) : !me ? (
-        <p className="card working" role="status">
-          <span className="spinner" aria-hidden="true" />
-          One moment…
-        </p>
-      ) : me.mode === "passcode" ? (
-        <PasscodeForm screen={screen} onOpen={setAccess} />
-      ) : (
-        <GoogleCard screen={screen} person={me.person} missing={me.missing} problem={problem} />
-      )}
-    </main>
+        ) : me.mode === "passcode" ? (
+          <PasscodeForm screen={screen} onOpen={setAccess} />
+        ) : (
+          <GoogleCard screen={screen} person={me.person} missing={me.missing} problem={problem} />
+        )}
+      </main>
+    </>
   );
 }
 
