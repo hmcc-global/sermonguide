@@ -22,3 +22,11 @@ export function checkPasscode(req: NextRequest): boolean {
 export function checkAdminPasscode(req: NextRequest): boolean {
   return secretsMatch(req.headers.get("x-admin-passcode"), process.env.ADMIN_PASSCODE);
 }
+
+// Deliveries from SermonClipper. INBOX_TOKEN can only add transcripts, so the
+// leaders' passcode can change without breaking deliveries, and a leaked delivery
+// key can't publish anything. Accepted in the header SermonClipper already sends.
+export function checkDeliveryKey(req: NextRequest): boolean {
+  const given = req.headers.get("x-inbox-token") ?? req.headers.get("x-app-passcode");
+  return secretsMatch(given, process.env.INBOX_TOKEN) || checkPasscode(req);
+}

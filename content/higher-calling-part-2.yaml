@@ -1,6 +1,7 @@
 series: Higher Calling
 part: Part 2
 date: '2026-09-20'
+ai_drafted: true
 preacher: Pastor Pete Dahlem
 video_url: 'https://www.youtube.com/watch?v=kAKTrBxWX0M'
 scripture_title: Ephesians 1:3-6
@@ -28,3 +29,5 @@ next_steps:
   - Rejoice daily in the blessing and security of being God's chosen, adopted child.
   - Review and journal through a scripture resource focused on who you are in Christ.
   - Make intentional space for intimacy with God through personal worship and church prayer gatherings.
+aliases:
+  - higher-callling-part-2

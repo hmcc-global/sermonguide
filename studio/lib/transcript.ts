@@ -149,6 +149,64 @@ function reflow(lines: string[]): string {
   return paragraphs.join("\n\n");
 }
 
+export type Cue = { start: number; text: string };
+
+/** Timed captions, for pointing a leader to the moment something was said. */
+export function parseCues(raw: string): Cue[] {
+  if (!looksLikeCaptions(raw)) return [];
+  const cues: Cue[] = [];
+  let start = -1;
+  for (const l of raw.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = l.trim();
+    const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,]\d+\s*-->/.exec(line);
+    if (m) {
+      start = Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+    } else if (!line) {
+      start = -1;
+    } else if (start >= 0) {
+      const text = stripMarkup(line);
+      if (text) cues.push({ start, text });
+    }
+  }
+  return cues;
+}
+
+const squash = (s: string) =>
+  s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** True if the excerpt really appears in the text, ignoring case and punctuation. */
+export function containsExcerpt(text: string, excerpt: string): boolean {
+  const e = squash(excerpt);
+  return e.length >= 12 && ` ${squash(text)} `.includes(` ${e} `);
+}
+
+/** Seconds into the sermon where an excerpt is spoken, or null. */
+export function findTime(cues: Cue[], excerpt: string): number | null {
+  const e = squash(excerpt);
+  if (e.length < 12) return null;
+  let joined = " ";
+  const starts: { at: number; start: number }[] = [];
+  for (const c of cues) {
+    starts.push({ at: joined.length, start: c.start });
+    joined += `${squash(c.text)} `;
+  }
+  const at = joined.indexOf(` ${e} `);
+  if (at < 0) return null;
+  let time: number | null = null;
+  for (const s of starts) {
+    if (s.at > at + 1) break;
+    time = s.start;
+  }
+  return time;
+}
+
+export function clock(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = String(Math.floor(seconds % 60)).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
 /** Word count, for telling the editor what was loaded. */
 export function wordCount(text: string): number {
   const m = text.trim().match(/\S+/g);

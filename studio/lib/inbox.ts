@@ -1,13 +1,12 @@
 import { slugify } from "./guide";
-import { fileExists, getFileRaw, mapLimit, type RepoTarget } from "./github";
+import type { Flag, GeneratedGuide } from "./gemini";
+import { fileExists, getFileRaw, isStatus, mapLimit, type RepoTarget } from "./github";
 
-// A staging area for transcripts delivered by SermonClipper (or anything else)
-// before a leader turns them into a guide. Each item is a pair of files keyed by
-// the same id, mirroring how content/<slug>.yaml and transcripts/<slug>.md pair up:
-//   inbox/<id>.vtt   — the raw transcript
-//   inbox/<id>.json  — sidecar metadata (title, date, source, …)
-// Publishing a guide (or deleting) removes the pair; the transcript survives as
-// transcripts/<slug>.md, so nothing is lost.
+// Transcripts delivered by SermonClipper, waiting for a leader. Files share an id:
+//   inbox/<id>.vtt         the raw transcript
+//   inbox/<id>.json        title, date, draft status, ...
+//   inbox/<id>.draft.json  the AI draft, once written (private store only)
+// Publishing clears them; the transcript is kept as transcripts/<slug>.md.
 
 export const INBOX_DIR = "inbox";
 
@@ -19,10 +18,20 @@ export type InboxMeta = {
   sourceJobId?: string;
   receivedAt?: string; // ISO timestamp, set when the item lands
   words?: number;
+  draft?: "drafting" | "ready" | "failed";
+  draftAt?: string; // ISO timestamp of the last change to `draft`
+};
+
+export type StoredDraft = {
+  guide: GeneratedGuide;
+  flags: Flag[];
+  model: string;
+  promptVersion: string;
+  createdAt: string;
 };
 
 export type InboxRow = InboxMeta & { id: string };
-export type InboxItem = { id: string; meta: InboxMeta; vtt: string };
+export type InboxItem = { id: string; meta: InboxMeta; vtt: string; draft: StoredDraft | null };
 
 // id = "<date>-<slug(title)>[-<jobid>]", e.g. "2026-07-13-adore-part-5-a1b2c3d4".
 // The sourceJobId suffix (when present) keeps two different sermons that share a
@@ -44,12 +53,20 @@ export function isValidInboxId(id: string): boolean {
   return typeof id === "string" && id.length > 0 && id.length <= 200 && /^[a-z0-9-]+$/.test(id);
 }
 
-export function inboxPaths(id: string): [string, string] {
-  return [`${INBOX_DIR}/${id}.vtt`, `${INBOX_DIR}/${id}.json`];
+export const vttPath = (id: string) => `${INBOX_DIR}/${id}.vtt`;
+export const metaPath = (id: string) => `${INBOX_DIR}/${id}.json`;
+export const draftPath = (id: string) => `${INBOX_DIR}/${id}.draft.json`;
+export const inboxPaths = (id: string): string[] => [vttPath(id), metaPath(id), draftPath(id)];
+
+// Drafted without being asked: a full-length Sunday sermon. Weeknight sessions,
+// test clips and baptisms wait for a leader to choose them.
+export function shouldAutoDraft(meta: InboxMeta): boolean {
+  if ((meta.words ?? 0) < 3000 || !/^\d{4}-\d{2}-\d{2}$/.test(meta.date ?? "")) return false;
+  return new Date(`${meta.date}T00:00:00Z`).getUTCDay() === 0;
 }
 
-// Lists pending transcripts, newest first. Best-effort: returns [] if the inbox
-// folder doesn't exist yet or a sidecar can't be parsed.
+// Lists pending transcripts, newest first. An empty list means nothing is waiting;
+// if GitHub can't be reached this throws, so the two never look alike.
 export async function listInbox(t: RepoTarget): Promise<InboxRow[]> {
   let entries: Array<{ type: string; name: string }>;
   try {
@@ -61,12 +78,13 @@ export async function listInbox(t: RepoTarget): Promise<InboxRow[]> {
     });
     if (!Array.isArray(data)) return [];
     entries = data;
-  } catch {
-    return []; // folder not created yet
+  } catch (e) {
+    if (isStatus(e, 404) && (await repoReachable(t))) return []; // folder not created yet
+    throw e;
   }
 
   const ids = entries
-    .filter((it) => it.type === "file" && it.name.endsWith(".json"))
+    .filter((it) => it.type === "file" && it.name.endsWith(".json") && !it.name.endsWith(".draft.json"))
     .map((it) => it.name.replace(/\.json$/, ""));
 
   // Bounded fan-out: each sidecar is a separate GitHub API call, so cap concurrency.
@@ -91,20 +109,31 @@ export async function listInbox(t: RepoTarget): Promise<InboxRow[]> {
   return rows;
 }
 
-// Reads a single item (metadata + transcript text), or null if neither file exists.
-export async function getInboxItem(t: RepoTarget, id: string): Promise<InboxItem | null> {
-  const [metaPath, vttPath] = [`${INBOX_DIR}/${id}.json`, `${INBOX_DIR}/${id}.vtt`];
-  const [metaRaw, vtt] = await Promise.all([getFileRaw(t, metaPath), getFileRaw(t, vttPath)]);
-  if (metaRaw == null && vtt == null) return null;
-  let meta: InboxMeta = { title: id };
-  if (metaRaw) {
-    try {
-      meta = JSON.parse(metaRaw) as InboxMeta;
-    } catch {
-      /* keep the fallback */
-    }
+// GitHub also answers 404 for a repo the token can't see, so check which it is.
+async function repoReachable(t: RepoTarget): Promise<boolean> {
+  await t.octokit.rest.repos.get({ owner: t.owner, repo: t.repo });
+  return true;
+}
+
+function parseJson<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
   }
-  return { id, meta, vtt: vtt ?? "" };
+}
+
+// Reads a single item, or null if it's gone.
+export async function getInboxItem(t: RepoTarget, id: string): Promise<InboxItem | null> {
+  const [metaRaw, vtt, draftRaw] = await Promise.all([
+    getFileRaw(t, metaPath(id)),
+    getFileRaw(t, vttPath(id)),
+    getFileRaw(t, draftPath(id)),
+  ]);
+  if (metaRaw == null && vtt == null) return null;
+  const meta = parseJson<InboxMeta>(metaRaw, { title: id });
+  return { id, meta, vtt: vtt ?? "", draft: parseJson<StoredDraft | null>(draftRaw, null) };
 }
 
 // Returns only the inbox paths that actually exist, so a commit that deletes them

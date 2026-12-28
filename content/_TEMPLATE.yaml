@@ -4,6 +4,8 @@
 # Copy this file to a new name to create a guide. The FILENAME becomes the page
 # URL, so use lowercase words and hyphens — e.g. "adore-5.yaml" -> "adore-5.html".
 #
+# Most guides are written at /create instead; see docs/ADD-A-GUIDE.md.
+#
 # This file is named with a leading underscore (_TEMPLATE.yaml), so the build
 # IGNORES it. Your copy must NOT start with an underscore.
 #
@@ -14,7 +16,14 @@
 series: "ADORE"                       # Big headline at the top of the page.
 part: "Part 5: Worship With Joy"      # Subtitle under the headline.
 date: "2026-06-22"                    # Date of the sermon (YYYY-MM-DD).
-                                      # Newest dates show first on the home page.
+preacher: "Pastor Name"
+
+# Optional. Remove the # at the start of a line to use it.
+# reviewed_by: "Name"                 # Shown at the bottom of the guide.
+# ai_drafted: true                    # Tells readers AI wrote the first draft.
+# video_url: "https://www.youtube.com/watch?v=..."
+# sensitive: true                     # Adds a note on where to get help.
+# aliases: ["old-address"]            # Old web addresses that should still work.
 
 # --- SCRIPTURE -------------------------------------------------------------
 # Just put the Bible reference here. The build fetches the actual ESV text

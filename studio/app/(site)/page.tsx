@@ -1,11 +1,22 @@
 import type { Metadata } from "next";
-import { loadAllGuides, humandate } from "@/lib/guides";
+import { GuideIndex } from "@/components/GuideIndex";
+import { factsOf, humandate, loadAllGuides, titleOf } from "@/lib/guides";
 
 export const dynamic = "force-static";
-export const metadata: Metadata = { title: "Sermon Guides" };
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default async function IndexPage() {
   const guides = await loadAllGuides();
+  const latest = guides[0];
+  const rows = guides.map((g) => ({
+    slug: g.slug,
+    series: g.series,
+    part: g.part,
+    date: humandate(g.date),
+    preacher: g.preacher,
+    scripture: g.scripture_title,
+  }));
+
   return (
     <main className="wrap">
       <section className="index-hero">
@@ -13,25 +24,16 @@ export default async function IndexPage() {
         <div className="tag">Weekly guides for personal study &amp; Life Groups</div>
       </section>
 
-      <ul className="guide-list">
-        {guides.map((g) => (
-          <li key={g.slug}>
-            <a href={`/${g.slug}.html`}>
-              <span className="g-date">{g.date ? humandate(g.date) : ""}</span>
-              <span className="g-body">
-                <span className="g-head">
-                  <span className="g-series">{g.series}</span>
-                  {g.scripture_title && <span className="g-scripture">{g.scripture_title}</span>}
-                </span>
-                <span className="g-meta">
-                  <span className="g-part">{g.part}</span>
-                  {g.preacher && <span className="g-preacher">{g.preacher}</span>}
-                </span>
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      {latest && (
+        <a className="latest" href={`/${latest.slug}.html`}>
+          <span className="eyebrow">Latest guide</span>
+          <span className="latest-title">{titleOf(latest)}</span>
+          <span className="latest-facts">{factsOf(latest)}</span>
+          {latest.one_thing && <span className="latest-one">{latest.one_thing}</span>}
+        </a>
+      )}
+
+      <GuideIndex guides={rows} />
     </main>
   );
 }

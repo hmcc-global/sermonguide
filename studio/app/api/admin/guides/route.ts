@@ -1,19 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkAdminPasscode } from "@/lib/auth";
-import { listGuidesWithMeta, makeOctokit } from "@/lib/github";
+import { fail } from "@/lib/errors";
+import { loadGuides, makeOctokit, summarize } from "@/lib/github";
+import { siteUrl } from "@/lib/site";
 
 export const runtime = "nodejs";
 
-// Admin-only: list all published guides with light metadata for the manage view.
 export async function GET(req: NextRequest) {
-  if (!checkAdminPasscode(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!checkAdminPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const rows = await listGuidesWithMeta(makeOctokit());
-    return NextResponse.json({ guides: rows });
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : "Could not list guides";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const guides = await loadGuides(makeOctokit());
+    return NextResponse.json({ guides: guides.map(summarize), siteUrl: siteUrl() });
+  } catch (e) {
+    return fail("manage", e, "Couldn't load the guides.");
   }
 }

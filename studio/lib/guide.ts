@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import yaml from "js-yaml";
 
 // ---- Types ----
@@ -7,8 +8,12 @@ export type GuideMeta = {
   part?: string;
   date?: string; // ISO YYYY-MM-DD; defaulted to today if absent
   preacher?: string;
-  scripture_title?: string;
-  scripture_ref?: string;
+  scripture?: string; // one field on screen; stored as scripture_title + scripture_ref
+  video_url?: string;
+  reviewed_by?: string;
+  sensitive?: boolean;
+  ai_drafted?: boolean;
+  ai_model?: string;
 };
 
 export type GuideContent = {
@@ -20,8 +25,7 @@ export type GuideContent = {
   next_steps_title?: string;
 };
 
-// ---- Slug (byte-for-byte match of scripts/guide_from_markdown.py) ----
-// slug = re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-").lower() or "guide"
+// ---- Slug: a guide's web address. Existing links depend on it, so don't change the rule. ----
 
 export function slugify(text: string): string {
   const slug = text
@@ -44,7 +48,7 @@ export function isValidSlug(slug: unknown): slug is string {
   return typeof slug === "string" && slug.length > 0 && slug.length <= 200 && /^[a-z0-9-]+$/.test(slug);
 }
 
-// ---- Date: always emit ISO so build.py uses the modern layout ----
+// ---- Date: always ISO ----
 
 export function normalizeDate(input?: string): string {
   const raw = (input ?? "").trim();
@@ -85,7 +89,7 @@ export function orderQuestions(dq: Record<string, string[]>): Record<string, str
   return Object.fromEntries(entries);
 }
 
-// ---- YAML assembly. No scripture_passage: CI resolves it from scripture_ref via ESV. ----
+// ---- YAML assembly. The passage text is fetched from the ESV at build time. ----
 
 export function buildGuideYaml(meta: GuideMeta, content: GuideContent): string {
   const obj: Record<string, unknown> = {};
@@ -93,8 +97,15 @@ export function buildGuideYaml(meta: GuideMeta, content: GuideContent): string {
   if (meta.part) obj.part = meta.part;
   obj.date = normalizeDate(meta.date);
   if (meta.preacher) obj.preacher = meta.preacher;
-  if (meta.scripture_title) obj.scripture_title = meta.scripture_title;
-  if (meta.scripture_ref) obj.scripture_ref = meta.scripture_ref;
+  if (meta.reviewed_by) obj.reviewed_by = meta.reviewed_by;
+  if (meta.ai_drafted) obj.ai_drafted = true;
+  if (meta.ai_drafted && meta.ai_model) obj.ai_model = meta.ai_model;
+  if (meta.sensitive) obj.sensitive = true;
+  if (meta.video_url) obj.video_url = meta.video_url;
+  if (meta.scripture) {
+    obj.scripture_title = meta.scripture;
+    obj.scripture_ref = meta.scripture;
+  }
   if (content.recap?.length) obj.recap = content.recap;
   if (content.one_thing) obj.one_thing = content.one_thing;
   const dq = orderQuestions(content.discussion_questions || {});
@@ -110,7 +121,16 @@ export function buildGuideYaml(meta: GuideMeta, content: GuideContent): string {
 // ---- Manage view: parse an existing guide into form fields, and merge edits back ----
 
 export type GuideFormData = {
-  meta: { series: string; part: string; date: string; preacher: string; scripture: string };
+  meta: {
+    series: string;
+    part: string;
+    date: string;
+    preacher: string;
+    scripture: string;
+    video_url: string;
+    reviewed_by: string;
+    sensitive: boolean;
+  };
   content: {
     recap: string[];
     one_thing: string;
@@ -136,6 +156,9 @@ export function parseGuideForForm(raw: string): GuideFormData {
       date: d.date != null ? String(d.date) : "",
       preacher: str(d.preacher),
       scripture: str(d.scripture_title) || str(d.scripture_ref),
+      video_url: str(d.video_url),
+      reviewed_by: str(d.reviewed_by),
+      sensitive: d.sensitive === true,
     },
     content: {
       recap: list(d.recap),
@@ -149,24 +172,35 @@ export function parseGuideForForm(raw: string): GuideFormData {
 }
 
 // Overlay edited fields onto the ORIGINAL YAML so untouched keys (order,
-// scripture_passage, footer_brand, ...) are preserved. Clearing a field removes
-// its key. If the scripture reference changed, drop the stale inline passage.
+// scripture_passage, aliases, ...) are preserved. Clearing a field removes its key.
+//
+// The lookup reference can differ from the title on purpose ("Habakkuk 1:1-4, 3"
+// is looked up as "Habakkuk 1:1-4;Habakkuk 3"), so both are left alone unless the
+// Scripture field was actually edited.
 export function mergeGuideYaml(originalRaw: string, meta: GuideMeta, content: GuideContent): string {
   const obj = (yaml.load(originalRaw, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown>) || {};
-  const origRef = String(obj.scripture_ref ?? obj.scripture_title ?? "");
+  const shown = String(obj.scripture_title ?? obj.scripture_ref ?? "").trim();
 
   const set = (k: string, v: unknown) => {
-    const empty = v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+    const empty =
+      v === undefined || v === "" || v === false || (Array.isArray(v) && v.length === 0);
     if (empty) delete obj[k];
     else obj[k] = v;
   };
 
   set("series", meta.series);
   set("part", meta.part);
-  obj.date = normalizeDate(meta.date);
+  // A guide without a date stays that way: normalizeDate would stamp today on it.
+  if (meta.date) obj.date = normalizeDate(meta.date);
   set("preacher", meta.preacher);
-  set("scripture_title", meta.scripture_title);
-  set("scripture_ref", meta.scripture_ref);
+  set("reviewed_by", meta.reviewed_by);
+  set("sensitive", meta.sensitive);
+  set("video_url", meta.video_url);
+  if ((meta.scripture ?? "").trim() !== shown) {
+    set("scripture_title", meta.scripture);
+    set("scripture_ref", meta.scripture);
+    delete obj.scripture_passage;
+  }
   set("recap", content.recap);
   set("one_thing", content.one_thing);
   const dq = orderQuestions(content.discussion_questions || {});
@@ -175,10 +209,20 @@ export function mergeGuideYaml(originalRaw: string, meta: GuideMeta, content: Gu
   set("next_steps_title", content.next_steps_title);
   set("next_steps", content.next_steps);
 
-  const newRef = String(meta.scripture_ref || meta.scripture_title || "");
-  if (newRef !== origRef) delete obj.scripture_passage;
-
   return yaml.dump(obj, { lineWidth: -1, noRefs: true });
+}
+
+/** Record an address the guide used to have, so its old links keep working. */
+export function addAlias(raw: string, oldSlug: string, newSlug: string): string {
+  const obj = (yaml.load(raw, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown>) || {};
+  const had = Array.isArray(obj.aliases) ? obj.aliases.map(String) : [];
+  obj.aliases = [...new Set([...had, oldSlug])].filter((s) => s !== newSlug);
+  return yaml.dump(obj, { lineWidth: -1, noRefs: true });
+}
+
+/** Fingerprint of a guide file. The live page carries it, so we can tell when an edit is live. */
+export function guideVersion(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex").slice(0, 16);
 }
 
 export function buildTranscriptMd(meta: GuideMeta, transcript: string): string {
@@ -189,7 +233,7 @@ export function buildTranscriptMd(meta: GuideMeta, transcript: string): string {
     `- Date: ${normalizeDate(meta.date)}`,
   ];
   if (meta.preacher) lines.push(`- Preacher: ${meta.preacher}`);
-  if (meta.scripture_title) lines.push(`- Scripture: ${meta.scripture_title}`);
+  if (meta.scripture) lines.push(`- Scripture: ${meta.scripture}`);
   lines.push("", "---", "", transcript.trim(), "");
   return lines.join("\n");
 }
