@@ -1,6 +1,12 @@
 // Browser helpers for the create and manage screens.
 
-export type Access = { header: "x-app-passcode" | "x-admin-passcode"; passcode: string };
+export type Person = { email: string; name: string; admin: boolean };
+// A Google sign-in travels in a cookie the page can't see, so only a passcode is sent here.
+export type Access = {
+  person?: Person;
+  header?: "x-app-passcode" | "x-admin-passcode";
+  passcode?: string;
+};
 
 export class ApiError extends Error {
   constructor(
@@ -23,7 +29,7 @@ export async function api<T>(
     res = await fetch(path, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),
       headers: {
-        [access.header]: access.passcode,
+        ...(access.header && access.passcode ? { [access.header]: access.passcode } : {}),
         ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -36,7 +42,9 @@ export async function api<T>(
   if (!res.ok) {
     const message =
       res.status === 401
-        ? "The passcode has changed. Reload the page and enter the new one."
+        ? access.person
+          ? "You're signed out. Sign in again in a new tab, then come back here and try again."
+          : "The passcode has changed. Reload the page and enter the new one."
         : typeof data.error === "string"
           ? data.error
           : res.status === 504

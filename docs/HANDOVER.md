@@ -1,6 +1,6 @@
 # Handover
 
-Everything someone needs to take this over. Names, passcodes and account owners are **not** here,
+Everything someone needs to take this over. Names, passwords and account owners are **not** here,
 because this repository is public. Keep those in the church's password manager.
 
 ## How it works
@@ -18,6 +18,7 @@ because this repository is public. Keep those in the church's password manager.
 |---|---|---|
 | GitHub (`hmcc-global`) | Stores guides and transcripts | Nothing can be saved or published |
 | Vercel | Runs the site and studio | The site goes down |
+| Google Cloud | Lets people sign in to the studio | Nobody can open the studio |
 | Google AI Studio (billing on) | Writes drafts | Use a blank guide until it's fixed |
 | ESV API | Bible text | Guides link to esv.org instead |
 | Resend | Emails | No emails; everything else works |
@@ -34,7 +35,7 @@ Each needs at least two people who can sign in.
 
 - **Renew the GitHub token before it expires.** Put the date in a shared calendar. When it lapses the
   studio says it can't reach the guide storage.
-- Change the passcodes, and whenever someone with one steps down.
+- Check the lists of leaders and admins, and take people off as soon as they step down.
 - Check that the AI model in use hasn't been retired.
 
 ## When something breaks
@@ -42,6 +43,8 @@ Each needs at least two people who can sign in.
 | What you see | What to do |
 |---|---|
 | "Can't reach the guide storage" | The token has expired or lost access. Make a new one and update `GITHUB_TOKEN`. |
+| Someone can't sign in | Check their full @hmcc.net address is in `STUDIO_LEADERS` or `STUDIO_ADMINS`, then redeploy. |
+| Google says `redirect_uri_mismatch` | The address in the Google client must match the site's exactly. See below. |
 | No transcript arrived | Check SermonClipper. Its key must match `INBOX_TOKEN`. |
 | The draft fails every time | Check Gemini billing. If the model was retired, set `GEMINI_MODEL` to a current one. |
 | A guide says "Read … at esv.org" with no text | Check the reference in `/manage`, then `ESV_API_KEY`, then redeploy. |
@@ -59,6 +62,34 @@ Settings are in Vercel under **Settings > Environment Variables**. Changes need 
   asks about verses read aloud in the sermon.
 - Keep the ESV copyright notice and the link to www.esv.org on every page that shows the text.
 - Keep billing on for the Gemini project. Without it, Google may use the transcripts to improve its products.
+
+## Who can use the studio
+
+Two lists in Vercel, with full @hmcc.net addresses separated by commas:
+
+- `STUDIO_LEADERS`: can draft and publish at `/create`
+- `STUDIO_ADMINS`: can do that, and edit, rename and delete at `/manage`
+
+After changing a list, redeploy. Someone taken off is out as soon as that finishes. The lists aren't kept in
+this repo because it's public.
+
+## Setting up Google sign-in
+
+Do this once. Until step 4 is live, the old passcodes keep working.
+
+1. In [Google Cloud](https://console.cloud.google.com), signed in with an **@hmcc.net** account, create a project.
+   Open **Google Auth Platform** and set the audience to **Internal**, so Google itself turns away other accounts.
+2. Under **Clients**, create a **Web application** client. Add this **authorized redirect URI**, exactly:
+   `https://sermonguide-hmcc.vercel.app/api/auth/callback`
+3. In Vercel, add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `STUDIO_ADMINS` and `STUDIO_LEADERS`. Choose **all
+   environments**, so previews refuse passcodes too. (Google sign-in itself works only on the main address.)
+4. Redeploy and sign in at `/manage`. To go back to passcodes, remove `GOOGLE_CLIENT_ID` and redeploy.
+5. Give SermonClipper its own key: put the same long random value in `INBOX_TOKEN` here and in SermonClipper's
+   settings, redeploy, and check that a transcript arrives.
+6. Delete `APP_PASSCODE` and `ADMIN_PASSCODE` from Vercel and redeploy.
+7. Make a new `GITHUB_TOKEN`, redeploy, then delete the old one on GitHub. Vercel keeps earlier versions of the
+   site online with their old settings, and those still accept the old passcodes. Without a working token they
+   can't read or change anything.
 
 ## Setting up private storage
 

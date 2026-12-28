@@ -60,6 +60,8 @@ const WORK_KEY = "studio_work";
 const REVIEWER_KEY = "studio_reviewer";
 
 export function Studio({ access }: { access: Access }) {
+  // How each person likes their name shown, even on a shared computer.
+  const reviewerKey = access.person ? `${REVIEWER_KEY}:${access.person.email}` : REVIEWER_KEY;
   const [context, setContext] = useState<Context | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
   const [work, setWork] = useState<Work | null>(null);
@@ -134,9 +136,9 @@ export function Studio({ access }: { access: Access }) {
   }
 
   function start(): Work {
-    let reviewer = "";
+    let reviewer = access.person?.name ?? "";
     try {
-      reviewer = localStorage.getItem(REVIEWER_KEY) ?? "";
+      reviewer = localStorage.getItem(reviewerKey) || reviewer;
     } catch {
       /* they can type it */
     }
@@ -222,7 +224,7 @@ export function Studio({ access }: { access: Access }) {
       const { url } = await upload(source.file.name, source.file, {
         access: "public",
         handleUploadUrl: "/api/upload",
-        clientPayload: access.passcode,
+        clientPayload: access.passcode, // unused with Google sign-in, which travels as a cookie
         contentType: source.file.type || "audio/mpeg",
       });
       await generate(w, { blobUrl: url, mimeType: source.file.type || "audio/mp3" });
@@ -359,7 +361,7 @@ export function Studio({ access }: { access: Access }) {
         },
       });
       try {
-        localStorage.setItem(REVIEWER_KEY, work.meta.reviewed_by.trim());
+        localStorage.setItem(reviewerKey, work.meta.reviewed_by.trim());
       } catch {
         /* only a convenience */
       }

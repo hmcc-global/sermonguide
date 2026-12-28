@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkAdminPasscode, checkPasscode } from "@/lib/auth";
+import { checkAdmin, checkLeader } from "@/lib/auth";
 import { makeOctokit } from "@/lib/github";
 import { isValidSlug } from "@/lib/guide";
 import { siteUrl } from "@/lib/site";
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 // Is a published change on the live site yet? The page carries a fingerprint of the
 // file it was built from, so this is right for edits as well as new guides.
 export async function GET(req: NextRequest) {
-  if (!checkPasscode(req) && !checkAdminPasscode(req)) {
+  if (!checkLeader(req) && !checkAdmin(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const q = req.nextUrl.searchParams;

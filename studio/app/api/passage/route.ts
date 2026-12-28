@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkAdminPasscode, checkPasscode } from "@/lib/auth";
+import { checkAdmin, checkLeader } from "@/lib/auth";
 import { fetchPassage } from "@/lib/esv.mjs";
 
 export const runtime = "nodejs";
 
 // The opening words of a passage, so a leader can see at a glance it's the right one.
 export async function GET(req: NextRequest) {
-  if (!checkPasscode(req) && !checkAdminPasscode(req)) {
+  if (!checkLeader(req) && !checkAdmin(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const ref = (req.nextUrl.searchParams.get("ref") ?? "").trim();

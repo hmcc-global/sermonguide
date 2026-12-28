@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkAdminPasscode } from "@/lib/auth";
+import { checkAdmin } from "@/lib/auth";
 import { fail } from "@/lib/errors";
 import { getFileRaw, makeOctokit } from "@/lib/github";
 import { isValidSlug, parseGuideForForm } from "@/lib/guide";
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 // Admin-only: return one guide's fields, parsed for the edit form.
 export async function GET(req: NextRequest) {
-  if (!checkAdminPasscode(req)) {
+  if (!checkAdmin(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const slug = req.nextUrl.searchParams.get("slug")?.trim();

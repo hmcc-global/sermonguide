@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { secretsMatch } from "@/lib/auth";
+import { checkLeader } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
 // Mints a scoped, single-upload client token so the browser can send the mp3
 // straight to Vercel Blob (bypassing the 4.5 MB function-body limit).
-// The passcode is verified inside onBeforeGenerateToken — without that check
+// Access is checked inside onBeforeGenerateToken — without that check
 // this route would be open to the public.
 export async function POST(req: NextRequest): Promise<NextResponse> {
   let body: HandleUploadBody;
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       body,
       request: req,
       onBeforeGenerateToken: async (_pathname, clientPayload) => {
-        if (!secretsMatch(clientPayload, process.env.APP_PASSCODE)) {
+        if (!checkLeader(req, clientPayload)) {
           throw new Error("Unauthorized");
         }
         return {

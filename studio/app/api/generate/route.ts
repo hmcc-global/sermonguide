@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { del } from "@vercel/blob";
-import { checkPasscode } from "@/lib/auth";
+import { checkLeader } from "@/lib/auth";
 import { generateFromAudio, generateGuideFromTranscript, MAX_REVISION_NOTES, MODEL } from "@/lib/gemini";
 import { questionsToAvoid } from "@/lib/draft";
 import { fail } from "@/lib/errors";
@@ -52,7 +52,7 @@ function readRevision(
 }
 
 export async function POST(req: NextRequest) {
-  if (!checkPasscode(req)) {
+  if (!checkLeader(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkPasscode } from "@/lib/auth";
+import { checkLeader } from "@/lib/auth";
 import { checkGuide } from "@/lib/checks";
 import { fail } from "@/lib/errors";
 import {
@@ -40,7 +40,7 @@ type PublishBody = {
 };
 
 export async function POST(req: NextRequest) {
-  if (!checkPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!checkLeader(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   let body: PublishBody;
   let meta: Meta;

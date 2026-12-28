@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkAdminPasscode } from "@/lib/auth";
+import { checkAdmin } from "@/lib/auth";
 import { fail } from "@/lib/errors";
 import { commitChanges, fileExists, makeOctokit, makeStore, sameRepo } from "@/lib/github";
 import { isValidSlug } from "@/lib/guide";
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 // Admin-only: delete a guide and its transcript.
 export async function POST(req: NextRequest) {
-  if (!checkAdminPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!checkAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { slug?: string } | null;
   const slug = body?.slug?.trim();
   if (!isValidSlug(slug)) return NextResponse.json({ error: "Invalid guide address" }, { status: 400 });
