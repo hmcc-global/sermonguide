@@ -71,6 +71,26 @@ a { color: var(--accent); }
 .muted { margin: 0; }
 p.hint { margin: -2px 0 8px; }
 
+/* ---- moving between the screens ---- */
+
+.studio-nav { background: var(--surface); border-bottom: 1px solid var(--border); }
+.studio-nav .wrap { display: flex; gap: 24px; padding-block: 0; }
+.studio-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  border-block: 3px solid transparent;
+}
+.studio-nav a[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
+.studio-nav .public { margin-left: auto; font-weight: 400; }
+@media (hover: hover) {
+  .studio-nav a:hover { color: var(--accent); }
+}
+
 /* ---- fields ---- */
 
 .field { margin-bottom: 20px; }

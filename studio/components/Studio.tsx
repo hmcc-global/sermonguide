@@ -108,14 +108,31 @@ export function Studio({ access }: { access: Access }) {
   const [saveBlocked, setSaveBlocked] = useState(false);
   useEffect(() => {
     if (!work || published) return;
-    const timer = setTimeout(() => {
+    let waiting = true;
+    const save = () => {
+      if (!waiting) return;
+      waiting = false;
       const now = { ...work, savedAt: new Date().toISOString() };
       setSaveBlocked(!store(WORK_KEY, now));
       setSaved(now);
       setSavedAt(now.savedAt);
-    }, 500);
-    return () => clearTimeout(timer);
+    };
+    const timer = setTimeout(save, 500);
+    window.addEventListener("pagehide", save); // left right after typing
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", save);
+    };
   }, [work, published]);
+
+  // Leaving now would lose something: a draft being written, or edits this browser can't keep.
+  const wouldLose = Boolean(busy) || revising || publishing || (saveBlocked && work !== null && !published);
+  useEffect(() => {
+    if (!wouldLose) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [wouldLose]);
 
   // ---- Open and generate ----
 
@@ -436,9 +453,6 @@ export function Studio({ access }: { access: Access }) {
       <main className="wrap">
         <header className="page-head">
           <h1>Sermon Guide Studio</h1>
-          <a href="/" target="_blank" rel="noreferrer">
-            See published guides
-          </a>
         </header>
         {error && (
           <p className="error" role="alert">

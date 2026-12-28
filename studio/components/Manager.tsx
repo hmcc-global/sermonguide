@@ -214,7 +214,6 @@ export function Manager({ access }: { access: Access }) {
     <main className="wrap">
       <header className="page-head">
         <h1>Manage guides</h1>
-        <a href="/create">Create a guide</a>
       </header>
       {saved && (
         <PublishStatus access={access} published={saved} title={saved.title}>
