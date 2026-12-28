@@ -3,8 +3,8 @@
 One Next.js app on Vercel:
 
 - `/` and `/<guide>.html`: the public site, built from `../content/*.yaml`
-- `/create`: draft, review and publish (leaders' passcode)
-- `/manage`: edit, rename and delete (admin passcode)
+- `/create`: draft, review and publish (leaders and admins)
+- `/manage`: edit, rename and delete (admins)
 
 For how the whole system fits together, see [docs/HANDOVER.md](../docs/HANDOVER.md).
 
@@ -14,11 +14,11 @@ Needs Node 22.
 
 ```bash
 npm install
-npm run demo     # http://localhost:3000, with made-up GitHub, Gemini, ESV and email
+npm run demo     # http://localhost:3000, with a pretend Google sign-in, GitHub, Gemini and ESV
 ```
 
-The demo passcodes are `demo-leader` and `demo-admin`. Nothing leaves your computer, so it's the safe way to
-try a change. To use real services, copy `.env.example` to `.env.local`, fill it in and run `npm run dev`.
+Nothing leaves your computer, so it's the safe way to try a change. (`npm run demo -- --passcode` uses the
+old passcodes, `demo-leader` and `demo-admin`.) To use real services, copy `.env.example` to `.env.local`, fill it in and run `npm run dev`.
 **That publishes to the live site** unless `GITHUB_BRANCH` points somewhere else.
 
 ```bash
@@ -37,6 +37,7 @@ Both run on every pull request.
 | `lib/prompt.ts` | What the AI is told. Change `PROMPT_VERSION` when you change it |
 | `lib/gemini.ts` | Drafting, checking a draft against the transcript, and the pinned model |
 | `lib/checks.ts` | Warnings that don't need AI: wrong passage, leftover `[brackets]`, misspelled series |
+| `lib/session.ts`, `lib/auth.ts` | Google sign-in, the list of people, and the check every API route makes |
 | `lib/github.ts`, `lib/inbox.ts` | Saving to the public and private repos |
 | `lib/draft.ts` | Drafting when a transcript arrives |
 | `lib/weekly.ts`, `app/api/cron/weekly` | Monday's check |

@@ -1,13 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkPasscode } from "@/lib/auth";
+import { checkLeader } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
-// Lightweight passcode check for the /create gate. The real enforcement is on
-// each action route; this just lets the UI reveal the form only once the
-// correct passcode is entered.
+// Lets the sign-in screen test a passcode. The real check is on every other route.
 export async function GET(req: NextRequest) {
-  return checkPasscode(req)
+  return checkLeader(req)
     ? NextResponse.json({ ok: true })
     : NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 }

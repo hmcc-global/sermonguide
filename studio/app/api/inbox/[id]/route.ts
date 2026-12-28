@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkPasscode } from "@/lib/auth";
+import { checkLeader } from "@/lib/auth";
 import { fail } from "@/lib/errors";
 import { commitChanges, makeStore } from "@/lib/github";
 import { existingInboxPaths, getInboxItem, isValidInboxId } from "@/lib/inbox";
@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 
 // GET /api/inbox/<id> — full transcript + metadata, loaded when a leader picks an item.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!checkPasscode(req)) {
+  if (!checkLeader(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 // DELETE /api/inbox/<id> — delete an item without publishing (removes its files; a private store keeps them in its history).
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!checkPasscode(req)) {
+  if (!checkLeader(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;

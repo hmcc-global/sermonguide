@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkPasscode } from "@/lib/auth";
+import { checkLeader } from "@/lib/auth";
 import { fail } from "@/lib/errors";
 import { checkDraft } from "@/lib/gemini";
 import type { GuideContent } from "@/lib/guide";
@@ -9,7 +9,7 @@ export const maxDuration = 120;
 
 // Second pass: compare a draft with its transcript.
 export async function POST(req: NextRequest) {
-  if (!checkPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!checkLeader(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { transcript?: string; guide?: GuideContent } | null;
   const guide = body?.guide;
   if (!body?.transcript?.trim() || !guide || !Array.isArray(guide.recap) || !Array.isArray(guide.next_steps)) {

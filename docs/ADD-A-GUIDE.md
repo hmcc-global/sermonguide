@@ -1,6 +1,6 @@
 # Writing the weekly guide
 
-You need the leaders' passcode and about 15 minutes. A phone is fine.
+You need about 15 minutes and an @hmcc.net Google account that's on the studio's list. A phone is fine.
 
 1. Open <https://sermonguide-hmcc.vercel.app/create>, or the link in the "ready to review" email.
 2. Pick the sermon. If a draft isn't waiting, press **Write the draft**.
@@ -31,5 +31,5 @@ a blank guide.
 
 ## Fixing a published guide
 
-Right after publishing, press **Fix something**. Later, someone with the admin passcode can change it at
+Right after publishing, press **Fix something**. Later, an admin can change it at
 <https://sermonguide-hmcc.vercel.app/manage>. Old links keep working when a guide is renamed.

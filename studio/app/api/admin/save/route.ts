@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkAdminPasscode } from "@/lib/auth";
+import { checkAdmin } from "@/lib/auth";
 import { checkGuide } from "@/lib/checks";
 import { fail } from "@/lib/errors";
 import {
@@ -24,7 +24,7 @@ type SaveBody = {
 };
 
 export async function POST(req: NextRequest) {
-  if (!checkAdminPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!checkAdmin(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   let body: SaveBody;
   let meta: Meta;

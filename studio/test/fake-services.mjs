@@ -1,6 +1,6 @@
 // Stand-ins for GitHub, Gemini, the ESV and the live site, all in memory. Used by the
 // tests and by `npm run demo`, so nobody has to try things out on the real guides.
-import { createHash } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -15,7 +15,10 @@ export function createFake({ publishDelay = 0 } = {}) {
     gemini: null, // (prompt) => object | { status } to override the canned answers
     githubDown: false,
     publishedAt: new Map(),
+    claims: {}, // extra or changed ID-token claims, to try forgeries
   };
+  const keys = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  const codes = new Map(); // code -> { person, challenge, redirect, client }
 
   const seed = (name, files = {}) => {
     const id = sha(`${name}-start`);
@@ -28,6 +31,30 @@ export function createFake({ publishDelay = 0 } = {}) {
 
   async function handle(req, url, body) {
     const p = decodeURIComponent(url.pathname);
+
+    // ---- Google sign-in ----
+    if (p === "/signin") {
+      const q = url.searchParams;
+      const links = PEOPLE.map((person, i) => {
+        const code = sha(`${i}${q.get("state")}`);
+        codes.set(code, { person, challenge: q.get("code_challenge"), redirect: q.get("redirect_uri"), client: q.get("client_id") });
+        return `<li><a href="${q.get("redirect_uri")}?state=${q.get("state")}&code=${code}">${person.email}</a> (${person.about})</li>`;
+      });
+      return [200, `<h1>Pretend Google</h1><ul>${links.join("")}<li><a href="${q.get("redirect_uri")}?state=${q.get("state")}&error=access_denied">Cancel</a></li></ul>`];
+    }
+    if (p === "/signin/certs") return [200, { demo: keys.publicKey }];
+    if (p === "/signin/token") {
+      const c = codes.get(body.code);
+      codes.delete(body.code); // works once, like the real thing
+      const verified = createHash("sha256").update(body.code_verifier ?? "").digest("base64url");
+      if (!c || c.challenge !== verified || c.redirect !== body.redirect_uri) return [400, { error: "invalid_grant" }];
+      const now = Math.floor(Date.now() / 1000);
+      const { about, ...claims } = c.person;
+      const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+      const unsigned = `${part({ alg: "RS256", kid: "demo" })}.${part({ iss: "https://accounts.google.com", aud: c.client, sub: sha(c.person.email), iat: now, exp: now + 3600, email_verified: true, ...claims, ...state.claims })}`;
+      const id_token = `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(keys.privateKey, "base64url")}`;
+      return [200, { access_token: "fake", token_type: "Bearer", expires_in: 3600, id_token }];
+    }
 
     // ---- Gemini ----
     if (p.includes(":generateContent") || p.includes(":streamGenerateContent")) {
@@ -116,7 +143,7 @@ export function createFake({ publishDelay = 0 } = {}) {
     const raw = Buffer.concat(chunks).toString();
     let result;
     try {
-      result = await handle(req, new URL(req.url, "http://fake"), raw ? JSON.parse(raw) : {});
+      result = await handle(req, new URL(req.url, "http://fake"), parseBody(req, raw));
     } catch (e) {
       result = [500, { message: String(e) }];
     }
@@ -135,6 +162,30 @@ export function createFake({ publishDelay = 0 } = {}) {
     close: () => new Promise((r) => server.close(r)),
   };
 }
+
+// Who "Google" offers. Only the first two are on the list in googleEnv.
+export const PEOPLE = [
+  { email: "leader@hmcc.net", name: "Lee Der", hd: "hmcc.net", about: "on the leaders list" },
+  { email: "admin@hmcc.net", name: "Ada Min", hd: "hmcc.net", about: "on the admins list" },
+  { email: "member@hmcc.net", name: "Mem Ber", hd: "hmcc.net", about: "not on a list" },
+  { email: "leader@gmail.com", name: "Lee Der", about: "personal account" },
+  { email: "leader@elsewhere.org", name: "Lee Der", hd: "elsewhere.org", about: "another organization" },
+];
+export function googleEnv(port) {
+  return {
+    GOOGLE_CLIENT_ID: "demo-client",
+    GOOGLE_CLIENT_SECRET: "demo-secret",
+    GOOGLE_SIGNIN_BASE_URL: `http://127.0.0.1:${port}`,
+    STUDIO_LEADERS: "leader@hmcc.net, leader@elsewhere.org, leader@gmail.com",
+    STUDIO_ADMINS: "admin@hmcc.net",
+  };
+}
+
+const parseBody = (req, raw) => {
+  if (!raw) return {};
+  const form = (req.headers["content-type"] ?? "").includes("urlencoded");
+  return form ? Object.fromEntries(new URLSearchParams(raw)) : JSON.parse(raw);
+};
 
 export function envFor(port) {
   const base = `http://127.0.0.1:${port}`;

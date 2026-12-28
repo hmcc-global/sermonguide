@@ -1,5 +1,5 @@
 import { after, NextResponse, type NextRequest } from "next/server";
-import { checkDeliveryKey, checkPasscode } from "@/lib/auth";
+import { checkDeliveryKey, checkLeader } from "@/lib/auth";
 import { draftInboxItem } from "@/lib/draft";
 import { fail } from "@/lib/errors";
 import { commitChanges, fileExists, hasPrivateStore, makeStore } from "@/lib/github";
@@ -13,7 +13,7 @@ const MAX_VTT_BYTES = 5 * 1024 * 1024;
 
 // GET /api/inbox: transcripts waiting for a leader.
 export async function GET(req: NextRequest) {
-  if (!checkPasscode(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!checkLeader(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     return NextResponse.json({ items: await listInbox(makeStore()) });
   } catch (e) {
