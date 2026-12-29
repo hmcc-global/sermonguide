@@ -156,13 +156,11 @@ export async function guideDocx(guide: Guide): Promise<Buffer> {
     if (h.stepsTitle) body.push(para([text(h.stepsTitle, { bold: true })], { keepNext: true }));
     body.push(...h.steps.map((t) => item(t, "steps")));
   }
-  if (h.madeBy) {
-    body.push(
-      para([text(`${h.madeBy} Spot a mistake? Tell us at ${CONTACT.email}.`, small)], {
-        spacing: { before: 200 },
-      }),
-    );
-  }
+  body.push(
+    para([text(`${h.madeBy} Spot a mistake? Tell us at ${CONTACT.email}.`, small)], {
+      spacing: { before: 200 },
+    }),
+  );
 
   const font = "Calibri";
   const doc = new Document({

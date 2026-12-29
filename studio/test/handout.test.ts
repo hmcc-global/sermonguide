@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { toGuide } from "@/lib/guides";
-import { clean, downloadName, handoutOf, numberedQuestions, verseRuns } from "@/lib/handout";
+import { clean, downloadName, handoutOf, madeBy, numberedQuestions, verseRuns } from "@/lib/handout";
 import { guideDocx } from "@/lib/handout-docx";
 import { guidePdf, pageCount, pdfAtSize } from "@/lib/handout-pdf";
 
@@ -36,6 +36,15 @@ describe("what goes in a file", () => {
       ["Connecting", 1],
       ["Committing", 3],
     ]);
+  });
+  it("always says a person reviewed it", () => {
+    expect(madeBy(sample())).toBe("Reviewed by a human.");
+    expect(madeBy(sample("ai_drafted: true"))).toBe(
+      "Drafted with AI from the sermon and reviewed by a human.",
+    );
+    expect(madeBy(sample("ai_drafted: true\nreviewed_by: Sam"))).toBe(
+      "Drafted with AI from the sermon and reviewed by Sam.",
+    );
   });
   it("has a name every computer accepts", () => {
     expect(downloadName(sample(), "pdf")).toBe("Blessed, Part 1 - Who's Blessed.pdf");
