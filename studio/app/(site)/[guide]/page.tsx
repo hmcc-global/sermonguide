@@ -167,11 +167,9 @@ export default async function GuidePage(props: Props) {
         </section>
       )}
 
-      {madeBy(g) && (
-        <p className="made-by">
-          {madeBy(g)} Spot a mistake? Tell us at <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>.
-        </p>
-      )}
+      <p className="made-by">
+        {madeBy(g)} Spot a mistake? Tell us at <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>.
+      </p>
 
       {(g.newer || g.older) && (
         <nav className="guide-nav" aria-label="More guides">

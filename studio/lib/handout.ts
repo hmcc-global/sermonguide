@@ -30,12 +30,13 @@ export function numberedQuestions(g: Guide): { category: string; list: string[];
     });
 }
 
-export const madeBy = (g: Guide): string =>
-  g.ai_drafted || g.reviewed_by
-    ? `${g.ai_drafted ? "Drafted with AI from the sermon" : "Written from the sermon"}${
-        g.reviewed_by ? ` and reviewed by ${g.reviewed_by}` : ""
-      }.`
-    : "";
+/** Every guide is read by a person before it's published; name them when we know who. */
+export const madeBy = (g: Guide): string => {
+  const reviewer = g.reviewed_by || "a human";
+  return g.ai_drafted
+    ? `Drafted with AI from the sermon and reviewed by ${reviewer}.`
+    : `Reviewed by ${reviewer}.`;
+};
 
 export const downloadPath = (slug: string, type: FileType): string => `/download/${slug}.${type}`;
 

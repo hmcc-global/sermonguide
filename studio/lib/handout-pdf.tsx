@@ -137,7 +137,7 @@ function Handout({ guide, size }: { guide: Guide; size: number }) {
       ))}
     </>
   );
-  const madeBy = h.madeBy && (
+  const madeBy = (
     <Text style={s.credit}>
       {h.madeBy} Spot a mistake? Tell us at {CONTACT.email}.
     </Text>
