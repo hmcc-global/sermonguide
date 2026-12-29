@@ -42,10 +42,13 @@ Both run on every pull request.
 | `lib/draft.ts` | Drafting when a transcript arrives |
 | `lib/weekly.ts`, `app/api/cron/weekly` | Monday's check |
 | `lib/esv.mjs`, `scripts/fetch-passages.mjs` | Bible text, fetched before each build |
+| `lib/handout*.ts(x)`, `app/download` | The PDF and Word version of each guide, made when the site builds |
 | `next.config.mjs` | Redirects from old addresses (`aliases:` in a guide) |
 
 ## Worth knowing
 
+- The PDF and Word files are rebuilt from the guide each time, so an edit changes them too. Copies people already
+  downloaded don't change.
 - A guide's file name is its address. Rename guides in `/manage`, which keeps the old link working.
 - Edits keep any fields the form doesn't know about.
 - If the ESV can't be reached, the build uses the text stored in the guide, or links to esv.org.

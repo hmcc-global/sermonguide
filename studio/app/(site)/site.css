@@ -149,6 +149,11 @@ h1, h2, h3, p, li, a { overflow-wrap: break-word; }
   display: inline-flex; align-items: center; min-height: 44px;
   font-weight: 600;
 }
+.downloads { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.4rem 0 0; }
+.downloads a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 1.1rem;
+  border: 1px solid currentColor; font-weight: 600; text-decoration: none;
+}
 main a { color: var(--accent-text); text-underline-offset: 0.2em; }
 .care {
   margin: 0 0 1rem; padding: 1.1rem 1.25rem;
@@ -392,6 +397,7 @@ main .latest {
   .topbar .nav-link:hover { color: var(--accent2); }
   .guide-list a:hover .g-title, .latest:hover .latest-title { text-decoration: underline; text-underline-offset: 0.15em; }
   .guide-nav .gn:hover .gn-title { color: var(--ink); }
+  .downloads a:hover { background: var(--accent-text); border-color: var(--accent-text); color: #fff; }
   .site-footer a:hover { color: #fff; }
   .f-social a:hover { color: var(--accent2); }
 }
@@ -464,7 +470,7 @@ main .latest {
 @media print {
   @page { margin: 16mm; }
   body { font-size: 11pt; line-height: 1.45; }
-  .topbar, .site-footer, .guide-nav, .jump, .filter, .filter-count { display: none; }
+  .topbar, .site-footer, .guide-nav, .jump, .downloads, .filter, .filter-count { display: none; }
   .wrap { max-width: none; padding: 0; }
   .hero { padding-block: 0 8pt; }
   .hero h1 { font-size: 34pt; }
