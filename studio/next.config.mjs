@@ -25,6 +25,7 @@ function guideRedirects() {
       if (slugs.has(alias) || !/^[a-z0-9-]+$/.test(alias)) continue;
       add(`/${alias}.html`, slug);
       add(`/${alias}`, slug);
+      out.push({ source: `/download/${alias}.:type(pdf|docx)`, destination: `/download/${slug}.:type`, permanent: false });
     }
   }
   return out;

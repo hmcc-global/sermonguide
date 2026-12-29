@@ -10,6 +10,7 @@ import {
   titleOf,
   versesHtml,
 } from "@/lib/guides";
+import { CONTACT, ESV_NOTICE, downloadName, downloadPath, madeBy, numberedQuestions } from "@/lib/handout";
 
 export const dynamic = "force-static";
 export const dynamicParams = false;
@@ -51,16 +52,8 @@ export default async function GuidePage(props: Props) {
   const reference = g.scripture_ref || g.scripture_title;
   const passage = passageState(g);
   const facts = factsOf(g);
-  const questions = Object.entries(g.discussion_questions ?? {}).filter(([, list]) => list.length);
+  const questions = numberedQuestions(g);
   const steps = g.next_steps ?? [];
-
-  // Numbered straight through, so "let's do number 5" means one thing to a group.
-  let next = 1;
-  const numbered = questions.map(([category, list]) => {
-    const start = next;
-    next += list.length;
-    return { category, list, start };
-  });
 
   return (
     <main className="wrap">
@@ -76,13 +69,21 @@ export default async function GuidePage(props: Props) {
             </a>
           )}
         </p>
+        <p className="downloads">
+          <a href={downloadPath(g.slug, "pdf")} download={downloadName(g, "pdf")}>
+            Download PDF
+          </a>
+          <a href={downloadPath(g.slug, "docx")} download={downloadName(g, "docx")}>
+            Download Word
+          </a>
+        </p>
       </section>
 
       {g.sensitive && (
         <p className="care col">
           This sermon touches on something painful. If you&apos;d like to talk or pray with someone, reach
-          out to a pastor at <a href="mailto:annarbor@hmcc.net">annarbor@hmcc.net</a> or{" "}
-          <a href="tel:+17346624622">(734) 662-4622</a>. In an emergency, call 911. In the US, you can call
+          out to a pastor at <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a> or{" "}
+          <a href={`tel:${CONTACT.tel}`}>{CONTACT.phone}</a>. In an emergency, call 911. In the US, you can call
           or text 988 at any hour for crisis support.
         </p>
       )}
@@ -97,12 +98,7 @@ export default async function GuidePage(props: Props) {
                 <p key={i} dangerouslySetInnerHTML={{ __html: versesHtml(p) }} />
               ))}
               <p className="scripture-credit">
-                Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), ©
-                2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All
-                rights reserved. The ESV text may not be quoted in any publication made available to the
-                public by a Creative Commons license. The ESV may not be translated into any other
-                language. Users may not copy or download more than 500 verses of the ESV Bible or more
-                than one half of any book of the ESV Bible.{" "}
+                {ESV_NOTICE}{" "}
                 <a href="https://www.esv.org" target="_blank" rel="noopener">
                   www.esv.org
                 </a>
@@ -132,7 +128,7 @@ export default async function GuidePage(props: Props) {
         </section>
       )}
 
-      {numbered.length > 0 && (
+      {questions.length > 0 && (
         <section className="section" id="questions">
           <h2 className="section-title">
             Discussion{" "}
@@ -140,7 +136,7 @@ export default async function GuidePage(props: Props) {
             Questions
           </h2>
           <div className="dq">
-            {numbered.map(({ category, list, start }) => (
+            {questions.map(({ category, list, start }) => (
               <div className="cat" key={category}>
                 <h3>{category}</h3>
                 <ol start={start}>
@@ -171,11 +167,9 @@ export default async function GuidePage(props: Props) {
         </section>
       )}
 
-      {(g.ai_drafted || g.reviewed_by) && (
+      {madeBy(g) && (
         <p className="made-by">
-          {g.ai_drafted ? "Drafted with AI from the sermon" : "Written from the sermon"}
-          {g.reviewed_by ? ` and reviewed by ${g.reviewed_by}` : ""}. Spot a mistake? Tell us at{" "}
-          <a href="mailto:annarbor@hmcc.net">annarbor@hmcc.net</a>.
+          {madeBy(g)} Spot a mistake? Tell us at <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>.
         </p>
       )}
 

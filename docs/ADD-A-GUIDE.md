@@ -9,6 +9,7 @@ You need about 15 minutes and an @hmcc.net Google account that's on the studio's
    time in the recording. Fix each one or press **It's fine**.
 5. Put your name in **Reviewed by**. It appears on the guide.
 6. Press **Publish**. When it says **Live**, copy the link and share it.
+   The guide's page also has **Download PDF** and **Download Word** for printing.
 
 Your work is saved on your device as you go. To carry on later, use the same device and browser.
 
