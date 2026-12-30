@@ -3,8 +3,11 @@
 You need about 15 minutes and an @hmcc.net Google account that's on the studio's list. A phone is fine.
 
 1. Open <https://sermonguide-hmcc.vercel.app/create>, or the link in the "ready to review" email.
-2. Pick the sermon. If a draft isn't waiting, press **Write the draft**.
-3. Work through **Check these first**: preacher, series, passage, date.
+2. Pick the sermon. A sermon that arrives on a Sunday is drafted by itself within a few minutes. On any
+   other day, or if a draft isn't waiting, press **Write the draft**.
+3. Work through **Check these first**: preacher, series, passage, date. Most are filled in, with a note saying
+   where each came from. Fix what's wrong or press **It's right**. The preacher stays blank unless they said
+   their name.
 4. Read the whole guide. Amber notes mark places the AI may have gone beyond the sermon, with the
    time in the recording. Fix each one or press **It's fine**.
 5. Put your name in **Reviewed by**. It appears on the guide.

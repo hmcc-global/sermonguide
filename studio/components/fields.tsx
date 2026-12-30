@@ -57,12 +57,14 @@ export function Field({
   hint,
   issues = [],
   onFix,
+  onConfirm,
   children,
 }: {
   label: string;
   hint?: ReactNode;
   issues?: Issue[];
   onFix?: (fix: NonNullable<Issue["fix"]>) => void;
+  onConfirm?: (field: NonNullable<Issue["filled"]>) => void;
   children: (id: string, describedBy: string | undefined) => ReactNode;
 }) {
   const id = useId();
@@ -72,7 +74,7 @@ export function Field({
       <label htmlFor={id}>{label}</label>
       {hint && <p className="hint">{hint}</p>}
       {children(id, issues.length ? notes : undefined)}
-      {issues.length > 0 && <Issues id={notes} issues={issues} onFix={onFix} />}
+      {issues.length > 0 && <Issues id={notes} issues={issues} onFix={onFix} onConfirm={onConfirm} />}
     </div>
   );
 }
@@ -81,10 +83,12 @@ export function Issues({
   id,
   issues,
   onFix,
+  onConfirm,
 }: {
   id?: string;
   issues: Issue[];
   onFix?: (fix: NonNullable<Issue["fix"]>) => void;
+  onConfirm?: (field: NonNullable<Issue["filled"]>) => void;
 }) {
   return (
     <ul className="issues" id={id}>
@@ -94,6 +98,11 @@ export function Issues({
           {i.fix && onFix && (
             <button type="button" className="link" onClick={() => onFix(i.fix!)}>
               Use “{i.fix.value}”
+            </button>
+          )}
+          {i.filled && onConfirm && (
+            <button type="button" className="link" onClick={() => onConfirm(i.filled!)}>
+              It&apos;s right
             </button>
           )}
         </li>

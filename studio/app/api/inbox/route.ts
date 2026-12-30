@@ -3,7 +3,7 @@ import { checkDeliveryKey, checkLeader } from "@/lib/auth";
 import { draftInboxItem } from "@/lib/draft";
 import { fail } from "@/lib/errors";
 import { commitChanges, fileExists, hasPrivateStore, makeStore } from "@/lib/github";
-import { draftPath, listInbox, makeInboxId, metaPath, shouldAutoDraft, vttPath, type InboxMeta } from "@/lib/inbox";
+import { draftPath, listInbox, makeInboxId, metaPath, sermonDate, shouldAutoDraft, vttPath, type InboxMeta } from "@/lib/inbox";
 
 export const runtime = "nodejs";
 export const maxDuration = 300; // the draft is written after the reply is sent
@@ -51,20 +51,21 @@ export async function POST(req: NextRequest) {
   const date = (body.date ?? "").trim() || undefined;
   const sourceJobId = (body.sourceJobId ?? "").trim() || undefined;
   const id = makeInboxId(title, date, sourceJobId);
+  const now = new Date();
 
   const meta: InboxMeta = {
     title,
-    date,
+    date: sermonDate(date, now),
     preacher: (body.preacher ?? "").trim() || undefined,
     source: (body.source ?? "").trim() || undefined,
     sourceJobId,
-    receivedAt: new Date().toISOString(),
+    receivedAt: now.toISOString(),
     words:
       typeof body.words === "number" && body.words > 0
         ? body.words
         : vtt.split(/\s+/).filter(Boolean).length,
   };
-  const autoDraft = hasPrivateStore() && shouldAutoDraft(meta);
+  const autoDraft = hasPrivateStore() && shouldAutoDraft(meta, now);
   if (autoDraft) {
     meta.draft = "drafting";
     meta.draftAt = meta.receivedAt;

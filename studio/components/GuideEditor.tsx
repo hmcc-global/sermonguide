@@ -19,10 +19,11 @@ type DetailsProps = {
   suggestions: Suggestions | null;
   onChange: (patch: Partial<Meta>) => void;
   onPreacher: (name: string) => void; // called once the name is settled
+  onConfirm?: (field: NonNullable<Issue["filled"]>) => void; // a filled-in detail is right
 };
 
 /** The facts about the sermon. */
-export function GuideDetails({ access, meta, issues, suggestions, onChange, onPreacher }: DetailsProps) {
+export function GuideDetails({ access, meta, issues, suggestions, onChange, onPreacher, onConfirm }: DetailsProps) {
   const of = (field: Issue["field"]) => issues.filter((i) => i.field === field);
   const next = suggestions?.next;
   const showNext = next && !meta.series.trim() && !meta.part.trim();
@@ -33,7 +34,7 @@ export function GuideDetails({ access, meta, issues, suggestions, onChange, onPr
 
   return (
     <>
-      <Field label="Who preached?" issues={of("preacher")} onFix={fix}>
+      <Field label="Who preached?" issues={of("preacher")} onFix={fix} onConfirm={onConfirm}>
         {(id, by) => (
           <PickOrType
             id={id}
@@ -63,7 +64,7 @@ export function GuideDetails({ access, meta, issues, suggestions, onChange, onPr
       )}
 
       <div className="row">
-        <Field label="Series" issues={of("series")} onFix={fix}>
+        <Field label="Series" issues={of("series")} onFix={fix} onConfirm={onConfirm}>
           {(id, by) => (
             <PickOrType
               id={id}

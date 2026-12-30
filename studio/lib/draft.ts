@@ -1,4 +1,5 @@
 import { checkDraft, generateGuideFromTranscript, MODEL, type Flag, type GeneratedGuide } from "./gemini";
+import { fillDetails } from "./details";
 import {
   commitChanges,
   hasPrivateStore,
@@ -6,21 +7,33 @@ import {
   makeOctokit,
   makeStore,
   recentQuestions,
+  summarize,
+  type StoredGuide,
 } from "./github";
 import { draftPath, getInboxItem, metaPath, type InboxMeta, type StoredDraft } from "./inbox";
 import { sendMail } from "./notify";
-import { PROMPT_VERSION } from "./prompt";
+import { PROMPT_VERSION, type PromptInput } from "./prompt";
 import { siteUrl } from "./site";
+import { suggest } from "./suggest";
 import { parseTranscript } from "./transcript";
 
-/** Questions asked lately, for the prompt. Never worth failing a draft over. */
-export async function questionsToAvoid(): Promise<string[]> {
+/** Past guides, for the prompt and the details. Never worth failing a draft over. */
+export async function pastGuides(): Promise<StoredGuide[]> {
   try {
-    return recentQuestions(await loadGuides(makeOctokit())).map((q) => q.text);
+    return await loadGuides(makeOctokit());
   } catch (e) {
-    console.error("[draft] could not read recent questions", e);
+    console.error("[draft] could not read past guides", e);
     return [];
   }
+}
+
+/** What a new draft is told about past guides. */
+export function fromPastGuides(guides: StoredGuide[]): Pick<PromptInput, "recentQuestions" | "known"> {
+  const { series, preachers } = suggest(guides.map(summarize), "");
+  return {
+    recentQuestions: recentQuestions(guides).map((q) => q.text),
+    known: { series: series.slice(0, 6), preachers },
+  };
 }
 
 /** The checks are a help to the reviewer; if they fail, the draft still stands. */
@@ -53,13 +66,13 @@ export async function draftInboxItem(id: string): Promise<void> {
     const item = await getInboxItem(store, id);
     if (!item?.vtt) return;
     const transcript = parseTranscript(item.vtt);
-    const guide = await generateGuideFromTranscript(transcript, {
-      recentQuestions: await questionsToAvoid(),
-    });
+    const guides = await pastGuides();
+    const guide = await generateGuideFromTranscript(transcript, fromPastGuides(guides));
     const flags = await safeCheck(transcript, guide);
     const draft: StoredDraft = {
       guide,
       flags,
+      details: fillDetails(guide.heard, guides.map(summarize), item.meta.date ?? "", transcript),
       model: MODEL,
       promptVersion: PROMPT_VERSION,
       createdAt: new Date().toISOString(),
@@ -70,7 +83,7 @@ export async function draftInboxItem(id: string): Promise<void> {
     if (!saved) return;
     await sendMail(
       "The sermon guide is ready to review",
-      `This week's guide has been drafted and is waiting for you.\n\nReview it: ${link}\n\nNothing is public until you publish it.`,
+      `This week's guide has been drafted and is waiting for you. The preacher and series are filled in where possible, so check those first.\n\nReview it: ${link}\n\nNothing is public until you publish it.`,
     );
   } catch (e) {
     console.error(`[draft] could not draft '${id}'`, e);
