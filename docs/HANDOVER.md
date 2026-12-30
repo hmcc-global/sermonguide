@@ -6,8 +6,9 @@ because this repository is public. Keep those in the church's password manager.
 ## How it works
 
 1. **SermonClipper** (a separate project) sends the sermon transcript to the studio.
-2. The studio saves it in the **private** GitHub repo. **Gemini** drafts a guide, then checks the draft
-   against the transcript. **Resend** emails the reviewer.
+2. The studio saves it in the **private** GitHub repo. If it's a full sermon arriving on a Sunday (Ann Arbor
+   time), **Gemini** drafts a guide, then checks the draft against the transcript, and **Resend** emails the
+   reviewer. On other days it waits for someone to press **Write the draft**.
 3. A leader reviews it at `/create` and publishes. That saves a file in this repo.
 4. **Vercel** sees the new file and rebuilds the site, fetching the Bible text from the **ESV API**.
 5. On Monday the studio checks that Sunday has a guide, and emails only if something is wrong.

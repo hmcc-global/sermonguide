@@ -1,4 +1,5 @@
 import { GoogleGenAI, FileState, createPartFromUri, type Part } from "@google/genai";
+import type { Heard } from "@/lib/details";
 import type { GuideContent } from "@/lib/guide";
 import { guidePrompt, type PromptInput } from "@/lib/prompt";
 import { containsExcerpt } from "@/lib/transcript";
@@ -12,9 +13,9 @@ const TRANSCRIBE_PROMPT = `Transcribe this sermon audio verbatim into clean, rea
 Include all spoken content. Do not summarize, add headings, timestamps, speaker labels, or commentary.
 Output plain text only.`;
 
-// What the model returns: the guide, the passage it heard, and whether the subject
-// needs extra care.
-export type GeneratedGuide = GuideContent & { scripture?: string; sensitive_topic?: boolean };
+// What the model returns: the guide, the passage it heard, whether the subject needs
+// extra care, and what was said about the preacher and series.
+export type GeneratedGuide = GuideContent & { scripture?: string; sensitive_topic?: boolean; heard?: Heard };
 
 const list = (min: number, max: number) => ({
   type: "array",
@@ -23,7 +24,7 @@ const list = (min: number, max: number) => ({
   maxItems: max,
 });
 
-function guideSchema(sensitive?: boolean) {
+function guideSchema({ sensitive, known }: PromptInput) {
   const questions = sensitive ? list(0, 0) : list(2, 2);
   return {
     type: "object",
@@ -43,10 +44,26 @@ function guideSchema(sensitive?: boolean) {
       },
       next_steps: sensitive ? list(0, 0) : list(3, 3),
       sensitive_topic: { type: "boolean" },
+      ...(known ? { heard: HEARD_SCHEMA } : {}),
     },
-    required: ["scripture", "recap", "one_thing", "discussion_questions", "next_steps", "sensitive_topic"],
+    required: [
+      "scripture", "recap", "one_thing", "discussion_questions", "next_steps", "sensitive_topic",
+      ...(known ? ["heard"] : []),
+    ],
   };
 }
+
+const HEARD_SCHEMA = {
+  type: "object",
+  properties: {
+    preacher: { type: "string" },
+    preacher_quote: { type: "string" },
+    series: { type: "string" },
+    series_quote: { type: "string" },
+    starts_series: { type: "boolean" },
+  },
+  required: ["preacher", "preacher_quote", "series", "series_quote", "starts_series"],
+};
 
 function client(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -96,7 +113,7 @@ export async function generateGuideFromTranscript(
     : base;
   // A leader can ask for five questions or three paragraphs, so a revision isn't
   // held to the standard counts.
-  return askForJson(prompt, revision ? undefined : guideSchema(input.sensitive), parseGuide);
+  return askForJson(prompt, revision ? undefined : guideSchema(input), parseGuide);
 }
 
 async function askForJson<T>(
@@ -271,7 +288,7 @@ async function streamGuide(
       contents: [{ role: "user", parts: [{ text: guidePrompt(input) }, audioPart] }],
       config: {
         responseMimeType: "application/json",
-        responseJsonSchema: guideSchema(input.sensitive),
+        responseJsonSchema: guideSchema(input),
         maxOutputTokens: 32768,
         temperature: 0.4,
       },
@@ -372,6 +389,7 @@ function parseGuide(raw: string): GeneratedGuide {
   const guide: GeneratedGuide = {
     scripture: scripture || undefined,
     sensitive_topic: obj.sensitive_topic === true,
+    heard: readHeard(obj.heard),
     recap: asStringList(obj.recap),
     one_thing: typeof obj.one_thing === "string" ? tidy(obj.one_thing) : "",
     discussion_questions,
@@ -387,6 +405,19 @@ function parseGuide(raw: string): GeneratedGuide {
     throw new RetryableError("The AI's answer was empty");
   }
   return guide;
+}
+
+function readHeard(raw: unknown): Heard | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const h = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  return {
+    preacher: str(h.preacher),
+    preacher_quote: str(h.preacher_quote),
+    series: str(h.series),
+    series_quote: str(h.series_quote),
+    starts_series: h.starts_series === true,
+  };
 }
 
 // Pull a JSON object out of the model text, tolerating code fences or stray prose.

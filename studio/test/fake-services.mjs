@@ -219,7 +219,7 @@ export function realGuides(dir) {
 
 // A made-up sermon, long enough to look real.
 const SAID = [
-  "Good morning church, please turn with me to Mark chapter four, verses thirty five to forty one.",
+  "Good morning church, my name is Sam and I am one of the pastors here. Please turn with me to Mark chapter four, verses thirty five to forty one.",
   "The disciples were in the boat, and a great storm came up, and Jesus was asleep on a cushion.",
   "Maybe some of you feel like the storm is louder than the promise this week.",
   "One writer said that fear is faith pointed in the wrong direction.",
@@ -260,5 +260,8 @@ function cannedAnswer(prompt) {
     },
     next_steps: careful ? [] : ["Tell one friend about the storm you are in.", "Read Mark 4 before Sunday.", "Pray for someone in a hard season."],
     sensitive_topic: false,
+    ...(prompt.includes("HEARD.")
+      ? { heard: { preacher: "Pastor Sam Beck", preacher_quote: "my name is Sam and I am one of the pastors here", series: "", series_quote: "", starts_series: false } }
+      : {}),
   };
 }

@@ -9,6 +9,7 @@ export type Issue = {
   field: "series" | "part" | "date" | "preacher" | "scripture" | "reviewed_by" | "video_url" | "guide";
   message: string;
   fix?: { field: "series" | "preacher"; value: string };
+  filled?: "series" | "preacher"; // filled in for the reviewer, who can say it's right
 };
 
 export type CheckContext = {

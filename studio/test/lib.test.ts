@@ -5,7 +5,8 @@ import { parseEsv, waitSeconds } from "@/lib/esv.mjs";
 import { isRetryable, keepVerifiable, withRetry } from "@/lib/gemini";
 import { addAlias, buildGuideYaml, makeSlug, mergeGuideYaml, parseGuideForForm } from "@/lib/guide";
 import { bySeries, passageState, toGuide, versesHtml } from "@/lib/guides";
-import { shouldAutoDraft } from "@/lib/inbox";
+import { fillDetails } from "@/lib/details";
+import { sermonDate, shouldAutoDraft } from "@/lib/inbox";
 import { draftToMarkdown, parseGuideMarkdown } from "@/lib/markdown";
 import { externalPrompt, guidePrompt } from "@/lib/prompt";
 import {
@@ -188,6 +189,44 @@ describe("suggestions", () => {
   it("lists preachers by most recent", () => expect(suggest(guides, "").preachers).toEqual(["Sam", "Pete"]));
 });
 
+describe("filling in the details", () => {
+  const guides = [
+    { slug: "a", series: "Salt & Light", part: "Part 3", date: "2026-03-01", preacher: "Pastor Josh Yang" },
+    { slug: "b", series: "Risen", part: "Part 1", date: "2026-03-08", preacher: "Dr. Ron White" },
+  ];
+  const text = "Hi, my name is Josh, one of the pastors here. Thank you Dr. White for last week. We are in our series called risen today. Today we start a new series called Brave Hearts.";
+  const fill = (heard: object) => fillDetails(heard, guides, "2026-03-15", text);
+  const josh = { preacher: "Pastor Josh Yang", preacher_quote: "my name is Josh, one of the pastors here" };
+
+  it("names a preacher who says their own name", () => {
+    const f = fill(josh);
+    expect(f.preacher).toBe("Pastor Josh Yang");
+    expect(f.notes.preacher).toContain("my name is Josh");
+  });
+  it("leaves the preacher blank when it can't be sure", () => {
+    expect(fill({ preacher: "Dr. Ron White", preacher_quote: "Thank you Dr. White for last week" }).preacher).toBeUndefined();
+    expect(fill({ ...josh, preacher: "Dr. Ron White" }).preacher).toBeUndefined(); // a different name
+    expect(fill({ ...josh, preacher: "Josh Yong" }).preacher).toBeUndefined(); // nobody we know
+    expect(fill({ ...josh, preacher_quote: "hello, my name is Josh Yang everyone" }).preacher).toBeUndefined(); // never said
+  });
+  it("counts on from the last part when the series is named", () => {
+    const f = fill({ series: "risen", series_quote: "We are in our series called risen today" });
+    expect(f).toMatchObject({ series: "Risen", part: "Part 2" });
+    expect(f.notes.series).toMatch(/from the sermon/);
+  });
+  it("starts a new series at Part 1", () => {
+    const quote = "Today we start a new series called Brave Hearts";
+    expect(fill({ series: "Brave Hearts", series_quote: quote, starts_series: true })).toMatchObject({ series: "Brave Hearts", part: "Part 1" });
+    expect(fill({ series: "Brave Hearts", series_quote: quote }).part).toBeUndefined();
+  });
+  it("says so when the series is only a guess", () => {
+    const f = fill({ series: "Made Up", series_quote: "our series called Made Up is great" });
+    expect(f).toMatchObject({ series: "Risen", part: "Part 2" });
+    expect(f.notes.series).toMatch(/guess/);
+    expect(fillDetails(undefined, guides, "2026-08-02", text)).toEqual({ notes: {} });
+  });
+});
+
 describe("transcripts", () => {
   const cues = parseCues(sampleVtt());
   it("finds when something was said, even across captions", () => {
@@ -256,9 +295,22 @@ describe("Scripture service", () => {
 
 describe("automation", () => {
   it("only drafts full Sunday sermons by itself", () => {
-    expect(shouldAutoDraft({ title: "", date: "2026-12-27", words: 6000 })).toBe(true);
-    expect(shouldAutoDraft({ title: "", date: "2026-12-30", words: 6000 })).toBe(false);
-    expect(shouldAutoDraft({ title: "", date: "2026-12-27", words: 400 })).toBe(false);
+    const noon = new Date("2026-12-27T17:08:00Z");
+    expect(shouldAutoDraft({ title: "", date: "2026-12-27", words: 6000 }, noon)).toBe(true);
+    expect(shouldAutoDraft({ title: "", date: "2026-12-23", words: 6000 }, noon)).toBe(false);
+    expect(shouldAutoDraft({ title: "", date: "2026-12-27", words: 400 }, noon)).toBe(false);
+  });
+  it("only does it on Sundays, by the clock in Ann Arbor", () => {
+    const sunday = { title: "", date: "2026-12-27", words: 6000 };
+    expect(shouldAutoDraft(sunday, new Date("2026-12-27T04:00:00Z"))).toBe(false); // Saturday 11 pm
+    expect(shouldAutoDraft(sunday, new Date("2026-12-28T04:59:00Z"))).toBe(true); // Sunday 11:59 pm
+    expect(shouldAutoDraft(sunday, new Date("2026-12-28T05:01:00Z"))).toBe(false); // Monday
+  });
+  it("corrects the date of a sermon sent on Sunday evening", () => {
+    const evening = new Date("2026-12-28T01:00:00Z");
+    expect(sermonDate("2026-12-28", evening)).toBe("2026-12-27");
+    expect(sermonDate("2026-12-20", evening)).toBe("2026-12-20");
+    expect(sermonDate("2026-12-28", new Date("2026-12-28T15:00:00Z"))).toBe("2026-12-28");
   });
   it("speaks up on Monday only when something's wrong", () => {
     const sunday = lastSunday(new Date("2026-12-28T14:00:00Z"));

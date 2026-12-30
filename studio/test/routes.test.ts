@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFake, envFor, sampleVtt } from "./fake-services.mjs";
 
 // The real route handlers, talking to stand-ins for GitHub, Gemini and the ESV.
@@ -18,7 +18,9 @@ beforeAll(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterAll(() => fake.close());
+afterEach(() => void vi.useRealTimers());
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T17:08:00Z") }); // Sunday, just after church
   later.length = 0;
   fake.state.prompts.length = 0;
   fake.state.gemini = null;
@@ -142,6 +144,26 @@ describe("deliveries", () => {
     expect(draft.guide.scripture).toBe("Mark 4:35-41");
     expect(draft.flags).toHaveLength(1); // the one it could verify
     expect(Object.keys(fake.files("guides")).some((f) => f.includes("inbox"))).toBe(false);
+  });
+
+  it("fills in who preached and the series", async () => {
+    fake.seed("guides", {
+      "content/brave-1.yaml": "series: Brave\npart: Part 1\ndate: '2026-12-20'\npreacher: Pastor Sam Beck\n",
+    });
+    const { POST } = await import("@/app/api/inbox/route");
+    const { id } = await (await POST(req("/api/inbox", { headers: LEADER, body: delivery }))).json();
+    await later[0]();
+    expect(fake.state.prompts[0]).toContain("Pastor Sam Beck");
+    const { details } = JSON.parse(fake.files("private")[`inbox/${id}.draft.json`]);
+    expect(details).toMatchObject({ preacher: "Pastor Sam Beck", series: "Brave", part: "Part 2" });
+  });
+
+  it("waits for a leader on any other day", async () => {
+    vi.setSystemTime(new Date("2026-12-28T17:08:00Z"));
+    const { POST } = await import("@/app/api/inbox/route");
+    const { id } = await (await POST(req("/api/inbox", { headers: LEADER, body: delivery }))).json();
+    expect(later).toHaveLength(0);
+    expect(JSON.parse(fake.files("private")[`inbox/${id}.json`]).draft).toBeUndefined();
   });
 
   it("records a failed draft, and drops the old draft when a sermon is re-sent", async () => {

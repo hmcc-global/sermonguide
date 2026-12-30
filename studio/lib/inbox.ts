@@ -1,3 +1,4 @@
+import type { Filled } from "./details";
 import { slugify } from "./guide";
 import type { Flag, GeneratedGuide } from "./gemini";
 import { fileExists, getFileRaw, isStatus, mapLimit, type RepoTarget } from "./github";
@@ -25,6 +26,7 @@ export type InboxMeta = {
 export type StoredDraft = {
   guide: GeneratedGuide;
   flags: Flag[];
+  details?: Filled; // missing on drafts from before 2026-12-30
   model: string;
   promptVersion: string;
   createdAt: string;
@@ -58,11 +60,23 @@ export const metaPath = (id: string) => `${INBOX_DIR}/${id}.json`;
 export const draftPath = (id: string) => `${INBOX_DIR}/${id}.draft.json`;
 export const inboxPaths = (id: string): string[] => [vttPath(id), metaPath(id), draftPath(id)];
 
-// Drafted without being asked: a full-length Sunday sermon. Weeknight sessions,
-// test clips and baptisms wait for a leader to choose them.
-export function shouldAutoDraft(meta: InboxMeta): boolean {
-  if ((meta.words ?? 0) < 3000 || !/^\d{4}-\d{2}-\d{2}$/.test(meta.date ?? "")) return false;
-  return new Date(`${meta.date}T00:00:00Z`).getUTCDay() === 0;
+/** Today's date at church, as YYYY-MM-DD. The server's own clock is in UTC. */
+export const churchDay = (now: Date): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Detroit", dateStyle: "short" }).format(now);
+
+const isSunday = (day: string): boolean =>
+  /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
+
+/** SermonClipper dates a sermon in UTC, so one sent on Sunday evening says Monday. */
+export function sermonDate(date: string | undefined, now: Date): string | undefined {
+  const today = churchDay(now);
+  return isSunday(today) && date === now.toISOString().slice(0, 10) ? today : date;
+}
+
+// Drafted without being asked: a full-length Sunday sermon that arrives on a Sunday.
+// Anything else (weeknights, test clips, baptisms, old recordings) waits for a leader.
+export function shouldAutoDraft(meta: InboxMeta, now: Date): boolean {
+  return (meta.words ?? 0) >= 3000 && isSunday(meta.date ?? "") && isSunday(churchDay(now));
 }
 
 // Lists pending transcripts, newest first. An empty list means nothing is waiting;

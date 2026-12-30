@@ -2,8 +2,9 @@
 
 import { upload } from "@vercel/blob/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { checkGuide, type CheckContext } from "@/lib/checks";
+import { checkGuide, type CheckContext, type Issue } from "@/lib/checks";
 import { api, ApiError, copyText, messageOf, readStored, store, timeAgo, type Access } from "@/lib/client";
+import type { Filled } from "@/lib/details";
 import type { Flag, GeneratedGuide } from "@/lib/gemini";
 import type { InboxItem } from "@/lib/inbox";
 import { draftToMarkdown, parseGuideMarkdown } from "@/lib/markdown";
@@ -40,6 +41,7 @@ type Work = {
   captions: string; // the timed original, for finding moments
   flags: TimedFlag[];
   sensitiveTopic: boolean;
+  filled?: Filled["notes"]; // why a detail was filled in, until someone confirms or changes it
   ai: { drafted: boolean; model?: string };
   inboxId?: string;
   updateSlug?: string; // set when fixing a guide that was just published
@@ -54,7 +56,7 @@ type Context = {
 };
 
 type Conflict = { slug: string; series: string; part: string; date: string; preacher: string };
-type Generated = { guide: GeneratedGuide; transcript?: string; transcriptFailed?: boolean; model?: string };
+type Generated = { guide: GeneratedGuide; transcript?: string; transcriptFailed?: boolean; details?: Filled; model?: string };
 
 const WORK_KEY = "studio_work";
 const REVIEWER_KEY = "studio_reviewer";
@@ -177,8 +179,18 @@ export function Studio({ access }: { access: Access }) {
     isDraftEmpty(current.draft) ||
     window.confirm(`You have an unfinished guide on this device (${guideTitle(current.meta)}). ${what}`);
 
-  /** Put an AI draft into the work, naming the preacher if we already know who it was. */
-  function withDraft(w: Work, guide: GeneratedGuide, flags: Flag[], model?: string): Work {
+  /** Put an AI draft into the work, filling in whatever nobody has entered yet. */
+  function withDraft(from: Work, guide: GeneratedGuide, flags: Flag[], model?: string, details?: Filled): Work {
+    const w = { ...from, meta: { ...from.meta }, filled: {} as Filled["notes"] };
+    if (details?.preacher && !w.meta.preacher.trim()) {
+      w.meta.preacher = details.preacher;
+      w.filled.preacher = details.notes.preacher;
+    }
+    if (details?.series && !w.meta.series.trim() && !w.meta.part.trim()) {
+      w.meta.series = details.series;
+      w.meta.part = details.part ?? "";
+      w.filled.series = details.notes.series;
+    }
     let draft = contentToDraft(guide);
     let speaker = PREACHER_TOKEN;
     const name = shortName(w.meta.preacher);
@@ -211,8 +223,11 @@ export function Studio({ access }: { access: Access }) {
       w.transcript = parseTranscript(item.vtt);
       w.meta.date = item.meta.date ?? "";
       w.meta.preacher = item.meta.preacher ?? "";
-      if (item.draft) show(withDraft(w, item.draft.guide, item.draft.flags, item.draft.model));
-      else await generate(w, { transcript: w.transcript });
+      if (item.draft) {
+        show(withDraft(w, item.draft.guide, item.draft.flags, item.draft.model, item.draft.details));
+      } else {
+        await generate(w, { transcript: w.transcript });
+      }
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 404
@@ -256,9 +271,15 @@ export function Studio({ access }: { access: Access }) {
     setBusy("Writing the draft. This can take a minute or two, so keep this page open.");
     try {
       const data = await api<Generated>("/api/generate", access, {
-        body: { ...from, scripture: w.meta.scripture, sensitive: w.meta.sensitive },
+        body: { ...from, scripture: w.meta.scripture, date: w.meta.date, sensitive: w.meta.sensitive },
       });
-      const next = withDraft({ ...w, transcript: data.transcript || w.transcript }, data.guide, [], data.model);
+      const next = withDraft(
+        { ...w, transcript: data.transcript || w.transcript },
+        data.guide,
+        [],
+        data.model,
+        data.details,
+      );
       show(next);
       if (data.transcriptFailed) {
         setNotice("The guide is ready, but the transcript couldn't be made, so none will be saved.");
@@ -347,9 +368,14 @@ export function Studio({ access }: { access: Access }) {
     [suggestions, context, work?.updateSlug],
   );
   const issues = useMemo(
-    () => (work ? checkGuide(work.meta, work.draft, checkContext) : []),
+    () => (work ? [...filledIn(work.filled), ...checkGuide(work.meta, work.draft, checkContext)] : []),
     [work, checkContext],
   );
+  const confirm = (...fields: (keyof Filled["notes"])[]) =>
+    setWork((w) => {
+      if (!w?.filled || !fields.some((f) => w.filled![f])) return w;
+      return { ...w, filled: { ...w.filled, ...Object.fromEntries(fields.map((f) => [f, undefined])) } };
+    });
   const flags = work ? openFlags(work.flags, work.draft) : [];
   const blocks = issues.filter((i) => i.level === "block");
   const toCheck = issues.length - blocks.length + flags.length;
@@ -435,7 +461,7 @@ export function Studio({ access }: { access: Access }) {
             onClick={() => {
               setPublished(null);
               setTried(false);
-              patch({ updateSlug: published.slug, inboxId: undefined });
+              patch({ updateSlug: published.slug, inboxId: undefined, filled: undefined });
             }}
           >
             Fix something
@@ -554,8 +580,13 @@ export function Studio({ access }: { access: Access }) {
           meta={work.meta}
           issues={shownIssues}
           suggestions={suggestions}
-          onChange={(m) => setWork((w) => (w ? { ...w, meta: { ...w.meta, ...m } } : w))}
+          onChange={(m) => {
+            setWork((w) => (w ? { ...w, meta: { ...w.meta, ...m } } : w));
+            if ("preacher" in m) confirm("preacher");
+            if ("series" in m || "part" in m) confirm("series");
+          }}
           onPreacher={namePreacher}
+          onConfirm={confirm}
         />
         {work.meta.sensitive && work.ai.drafted && work.transcript && (
           <div className="suggestion">
@@ -628,6 +659,10 @@ export function Studio({ access }: { access: Access }) {
             flags: [],
             speaker: name || PREACHER_TOKEN,
             meta: { ...work.meta, ...meta },
+            filled: {
+              preacher: meta.preacher ? undefined : work.filled?.preacher,
+              series: meta.series || meta.part ? undefined : work.filled?.series,
+            },
             ai: { drafted: true },
           });
           setNotice(
@@ -745,6 +780,13 @@ function PasteGuide({
         </button>
       </div>
     </details>
+  );
+}
+
+/** Details filled in by the draft, listed with the other things to check. */
+function filledIn(notes: Work["filled"]): Issue[] {
+  return (["preacher", "series"] as const).flatMap((field) =>
+    notes?.[field] ? [{ level: "warn", field, message: notes[field], filled: field } as const] : [],
   );
 }
 

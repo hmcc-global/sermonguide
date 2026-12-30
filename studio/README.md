@@ -39,7 +39,8 @@ Both run on every pull request.
 | `lib/checks.ts` | Warnings that don't need AI: wrong passage, leftover `[brackets]`, misspelled series |
 | `lib/session.ts`, `lib/auth.ts` | Google sign-in, the list of people, and the check every API route makes |
 | `lib/github.ts`, `lib/inbox.ts` | Saving to the public and private repos |
-| `lib/draft.ts` | Drafting when a transcript arrives |
+| `lib/draft.ts` | Drafting when a transcript arrives on a Sunday |
+| `lib/details.ts` | Filling in the preacher, series and part, with a note on why |
 | `lib/weekly.ts`, `app/api/cron/weekly` | Monday's check |
 | `lib/esv.mjs`, `scripts/fetch-passages.mjs` | Bible text, fetched before each build |
 | `lib/handout*.ts(x)`, `app/download` | The PDF and Word version of each guide, made when the site builds |

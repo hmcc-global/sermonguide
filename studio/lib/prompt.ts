@@ -1,7 +1,7 @@
 // The one set of writing rules, used for the built-in draft and for the prompt a
 // leader can copy into another AI. Bump PROMPT_VERSION when the rules change.
 
-export const PROMPT_VERSION = "2026-12-27";
+export const PROMPT_VERSION = "2026-12-30";
 
 const RULES = `RECAP. Exactly 4 paragraphs, 350 to 450 words in total.
 - A warm, clear narrative, like explaining the sermon to a friend who missed Sunday. Not bullets, not an outline.
@@ -46,13 +46,22 @@ export type PromptInput = {
   scripture?: string;
   recentQuestions?: string[];
   sensitive?: boolean;
+  /** Names used on past guides. When given, the AI also reports who preached and the series. */
+  known?: { preachers: string[]; series: string[] };
 };
 
-export function guidePrompt({ scripture, recentQuestions, sensitive }: PromptInput): string {
+const heardRule = ({ preachers, series }: NonNullable<PromptInput["known"]>) => `HEARD. Separately from the guide, report what the transcript says about the preacher and the series. A leader checks it. Use empty strings when it isn't said. Never guess.
+- preacher: only if the person preaching says their own name, as in "my name is" or "I'm". Give the matching name from this list, exactly as written: ${preachers.join("; ") || "(empty)"}. If two could match, use what else they say about themselves; if it is still unclear or they aren't listed, use an empty string. Someone they thank or mention is not the preacher.
+- preacher_quote: 5 to 20 words copied exactly from the transcript where they say it.
+- series: the name of the sermon series this message belongs to, if it is said. Not the title of this one message, and not "Sunday Celebration", which is what the church calls its service. Recent series, for spelling: ${series.join("; ") || "(none)"}.
+- series_quote: 5 to 20 words copied exactly from the transcript that include the series name.
+- starts_series: true only if the preacher says this message begins a new series.`;
+
+export function guidePrompt({ scripture, recentQuestions, sensitive, known }: PromptInput): string {
   const parts = [
     `You write the weekly sermon recap and small-group discussion guide for HMCC (Harvest Mission Community Church). Write plainly and specifically, so it could only be about THIS sermon. A church leader reviews it before it is published.
 
-The title, date and preacher are handled separately. Return a JSON object with: scripture, recap (list of paragraphs), one_thing, discussion_questions (Connecting, Considering, Confessing, Committing), next_steps, and sensitive_topic.
+The title, date and preacher are handled separately. Return a JSON object with: scripture, recap (list of paragraphs), one_thing, discussion_questions (Connecting, Considering, Confessing, Committing), next_steps, ${known ? "sensitive_topic and heard" : "and sensitive_topic"}.
 
 THE PREACHER. Wherever you name the person preaching this sermon, write exactly [Preacher], with the brackets, and nothing else. Do not add a title to it and do not guess the name. Use a real name only for other people the preacher mentions.
 
@@ -62,6 +71,7 @@ ${SCRIPTURE_RULE}${
     RULES,
     `SENSITIVE_TOPIC. true if the sermon deals at length with abuse, suicide, self-harm, sexual misconduct, a recent death, church discipline or wrongdoing by a leader. Otherwise false.`,
   ];
+  if (known) parts.push(heardRule(known));
   if (recentQuestions?.length) {
     parts.push(
       `ALREADY ASKED in recent weeks. Do not repeat or lightly reword any of these:\n${recentQuestions
